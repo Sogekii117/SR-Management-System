@@ -1,0 +1,12 @@
+# Protect internal application folders from direct web access.
+# The front controller (index.php) is the only entry point for PHP.
+
+Options -Indexes
+
+<IfModule mod_authz_core.c>
+  <FilesMatch "\.(sql|md|log|ini|env)$">
+    Require all denied
+  </FilesMatch>
+</IfModule>
+
+RedirectMatch 403 ^/srprints/(app|modules|database|storage|config|vendor|tests)(/|$)
