@@ -17,14 +17,17 @@ class AccountsController extends Controller
     public function index(): void
     {
         $accounts = Database::connection()->query('SELECT * FROM financial_accounts ORDER BY name')->fetchAll();
+        $total = 0.0;
         foreach ($accounts as &$account) {
             $account['balance'] = FinanceService::balance((int) $account['id']);
+            $total += $account['balance'];
         }
         unset($account);
 
         $this->view('finance/accounts', [
             'pageTitle' => 'Accounts',
             'accounts'  => $accounts,
+            'total'     => $total,
             'subnav'    => money_subnav('accounts'),
         ]);
     }

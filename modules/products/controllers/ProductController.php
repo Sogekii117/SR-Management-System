@@ -414,7 +414,8 @@ class ProductController extends Controller
             }
             foreach ($items as &$item) {
                 $line = $costByItem[(int) $item['id']] ?? null;
-                $item['conversion_ok'] = $line ? $line['conversion_ok'] : UnitConverter::factor((int) $item['material_id'], (int) $item['unit_id'], (int) $item['material_unit_id']) !== null;
+                $item['conversion_factor'] = UnitConverter::factor((int) $item['material_id'], (int) $item['unit_id'], (int) $item['material_unit_id']);
+                $item['conversion_ok'] = $line ? $line['conversion_ok'] : $item['conversion_factor'] !== null;
                 $item['line_cost'] = $line['line_cost'] ?? null;
                 $item['cost_known'] = $line['cost_known'] ?? false;
                 $item['stock_unit_cost'] = $line['stock_unit_cost'] ?? null;

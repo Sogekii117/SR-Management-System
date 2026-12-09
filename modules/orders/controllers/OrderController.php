@@ -55,7 +55,8 @@ class OrderController extends Controller
             $where[] = 'o.due_date IS NULL';
         }
         if ($search !== '') {
-            $where[] = '(o.order_number LIKE ? OR c.name LIKE ?)';
+            $where[] = '(o.order_number LIKE ? OR o.order_name LIKE ? OR c.name LIKE ?)';
+            $params[] = '%' . $search . '%';
             $params[] = '%' . $search . '%';
             $params[] = '%' . $search . '%';
         }
@@ -125,6 +126,7 @@ class OrderController extends Controller
             ->date('due_date', 'Due date')
             ->numeric('discount', 'Discount')
             ->minValue('discount', 0, 'Discount')
+            ->max('order_name', 150, 'Order name')
             ->in('status', ['pending', 'confirmed'], 'Order status');
 
         // Optional inline customer registration, created in the same transaction as the order.
@@ -190,7 +192,9 @@ class OrderController extends Controller
         if (empty($preparedItems)) {
             $errors['items'] = $errors['items'] ?? 'Add at least one product.';
         }
-        if ($initialPayment < 0) {
+        if ($initialPayment > 0 && !Auth::can('orders/payment-store')) {
+            $errors['initial_payment'] = 'You are not allowed to record payments.';
+        } elseif ($initialPayment < 0) {
             $errors['initial_payment'] = 'Initial payment cannot be negative.';
         } elseif ($initialPayment > $total) {
             $errors['initial_payment'] = 'Initial payment cannot exceed the order total.';
@@ -212,6 +216,7 @@ class OrderController extends Controller
             [
                 'customer_id'     => (int) ($_POST['customer_id'] ?? 0) ?: null,
                 'sales_channel_id'=> (int) ($_POST['sales_channel_id'] ?? 0) ?: null,
+                'order_name'      => $this->input('order_name') ?: null,
                 'order_date'      => $this->input('order_date'),
                 'due_date'        => $this->input('due_date') ?: null,
                 'status'          => $this->input('status', 'pending'),
@@ -340,7 +345,7 @@ class OrderController extends Controller
         }
 
         $this->view('orders/show', [
-            'pageTitle' => 'Order ' . $order['order_number'],
+            'pageTitle' => 'Order ' . $order['order_number'] . (!empty($order['order_name']) ? ' · ' . $order['order_name'] : ''),
             'order'     => $order,
             'items'     => $itemsStmt->fetchAll(),
             'payments'  => $paymentsStmt->fetchAll(),
@@ -405,7 +410,8 @@ class OrderController extends Controller
             ->date('order_date', 'Order date')
             ->date('due_date', 'Due date')
             ->numeric('discount', 'Discount')
-            ->minValue('discount', 0, 'Discount');
+            ->minValue('discount', 0, 'Discount')
+            ->max('order_name', 150, 'Order name');
 
         $discount = max(0, (float) ($_POST['discount'] ?? 0));
         $errors = $validator->errors();
@@ -419,21 +425,15 @@ class OrderController extends Controller
         }
 
         try {
-            Database::transaction(function () use ($id, $discount) {
-                Database::connection()->prepare(
-                    'UPDATE orders SET customer_id = ?, sales_channel_id = ?, order_date = ?, due_date = ?,
-                        notes = ?, discount = ? WHERE id = ?'
-                )->execute([
-                    (int) ($_POST['customer_id'] ?? 0) ?: null,
-                    (int) ($_POST['sales_channel_id'] ?? 0) ?: null,
-                    $this->input('order_date'),
-                    $this->input('due_date') ?: null,
-                    $this->input('notes') ?: null,
-                    $discount,
-                    $id,
-                ]);
-                OrderService::recalculate($id);
-            });
+            OrderService::updateDetails($id, [
+                'customer_id' => $this->post('customer_id'),
+                'sales_channel_id' => $this->post('sales_channel_id'),
+                'order_name' => $this->input('order_name'),
+                'order_date' => $this->input('order_date'),
+                'due_date' => $this->input('due_date'),
+                'notes' => $this->input('notes'),
+                'discount' => $discount,
+            ]);
         } catch (\InvalidArgumentException $e) {
             Flash::set('danger', $e->getMessage());
             $this->redirect('orders/edit', ['id' => $id]);

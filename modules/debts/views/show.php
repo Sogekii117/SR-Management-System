@@ -16,6 +16,10 @@ $closed = in_array($debt['status'], ['paid', 'cancelled'], true);
                     <dt class="small text-muted">Outstanding</dt><dd class="amount fw-semibold"><?= money($debt['outstanding_balance']) ?></dd>
                     <dt class="small text-muted">Debt date</dt><dd><?= e(human_date($debt['debt_date'])) ?></dd>
                     <dt class="small text-muted">Due date</dt><dd><?= e(human_date($debt['due_date'])) ?></dd>
+                    <?php if (!empty($debt['po_number'])): ?>
+                        <dt class="small text-muted">Purchase order</dt>
+                        <dd><a href="<?= url('purchasing/view', ['id' => (int) $debt['purchase_order_id']]) ?>"><?= e($debt['po_number']) ?></a></dd>
+                    <?php endif; ?>
                     <dt class="small text-muted">Notes</dt><dd><?= nl2br(e($debt['notes'] ?? '—')) ?></dd>
                 </dl>
             </div>
@@ -27,6 +31,7 @@ $closed = in_array($debt['status'], ['paid', 'cancelled'], true);
                 <div class="card-body">
                     <form method="post" action="<?= url('debts/payment-store') ?>">
                         <?= Csrf::field() ?>
+                        <input type="hidden" name="submission_token" value="<?= e(bin2hex(random_bytes(16))) ?>">
                         <input type="hidden" name="debt_id" value="<?= (int) $debt['id'] ?>">
                         <div class="mb-2">
                             <label class="form-label">Amount</label>
@@ -65,15 +70,38 @@ $closed = in_array($debt['status'], ['paid', 'cancelled'], true);
             <div class="card-header">Payment history</div>
             <div class="table-responsive">
                 <table class="table mb-0 align-middle">
-                    <thead><tr><th>Date</th><th>Account</th><th>Notes</th><th class="text-end">Amount</th></tr></thead>
+                    <thead><tr><th>Date</th><th>Account</th><th>Notes</th><th class="text-end">Amount</th><th>Status</th><th></th></tr></thead>
                     <tbody>
-                    <?php if (empty($payments)): ?><tr><td colspan="4" class="text-center text-muted py-4">No payments yet.</td></tr><?php endif; ?>
+                    <?php if (empty($payments)): ?><tr><td colspan="6" class="text-center text-muted py-4">No payments yet.</td></tr><?php endif; ?>
                     <?php foreach ($payments as $payment): ?>
-                        <tr>
+                        <?php $isVoid = !empty($payment['tx_void']); ?>
+                        <tr class="<?= $isVoid ? 'text-muted' : '' ?>">
                             <td class="text-nowrap"><?= e(human_date($payment['paid_at'])) ?></td>
                             <td><?= e($payment['account_name'] ?? '—') ?></td>
                             <td class="small text-muted"><?= e($payment['notes'] ?? '') ?></td>
                             <td class="text-end amount"><?= money($payment['amount']) ?></td>
+                            <td class="small">
+                                <?php if ($isVoid): ?>
+                                    <span class="badge bg-secondary">Void</span>
+                                    <div><?= e($payment['void_reason'] ?? 'No reason recorded') ?></div>
+                                    <?php if (!empty($payment['voided_by_name'])): ?><div>by <?= e($payment['voided_by_name']) ?></div><?php endif; ?>
+                                <?php elseif ($payment['financial_transaction_id']): ?>
+                                    <span class="badge bg-success">Posted</span>
+                                <?php else: ?>
+                                    <span class="badge bg-warning text-dark">No ledger link</span>
+                                <?php endif; ?>
+                            </td>
+                            <td class="text-end">
+                                <?php if ($canVoid && !$isVoid && $payment['financial_transaction_id']): ?>
+                                    <form method="post" action="<?= url('debts/payment-void') ?>" class="d-flex gap-1"
+                                          data-confirm="Void this debt payment? The debt balance will be restored and the ledger entry kept.">
+                                        <?= Csrf::field() ?>
+                                        <input type="hidden" name="id" value="<?= (int) $payment['id'] ?>">
+                                        <input type="text" name="void_reason" class="form-control form-control-sm" placeholder="Reason" style="max-width:120px" required>
+                                        <button class="btn btn-sm btn-outline-danger">Void</button>
+                                    </form>
+                                <?php endif; ?>
+                            </td>
                         </tr>
                     <?php endforeach; ?>
                     </tbody>

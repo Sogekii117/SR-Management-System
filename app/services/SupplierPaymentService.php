@@ -48,7 +48,9 @@ class SupplierPaymentService
 
             $poNumber = null;
             if ($purchaseOrderId) {
-                $poStmt = $pdo->prepare('SELECT po_number, supplier_id FROM purchase_orders WHERE id = ?');
+                // Lock the order so two concurrent payments cannot both pass the
+                // remaining-payable check.
+                $poStmt = $pdo->prepare('SELECT po_number, supplier_id FROM purchase_orders WHERE id = ? FOR UPDATE');
                 $poStmt->execute([$purchaseOrderId]);
                 $po = $poStmt->fetch();
                 if (!$po) {
@@ -58,6 +60,35 @@ class SupplierPaymentService
                     throw new \InvalidArgumentException('The purchase order does not belong to this supplier.');
                 }
                 $poNumber = $po['po_number'];
+
+                // A payment linked to a PO may not exceed the value actually
+                // received for that PO (from receipt snapshots) minus what has
+                // already been paid against it. General supplier payments are
+                // still allowed and may produce a supplier credit balance.
+                $receivedStmt = $pdo->prepare(
+                    'SELECT COALESCE(SUM(COALESCE(pri.input_quantity, pri.quantity) * pri.unit_cost), 0)
+                     FROM purchase_receipt_items pri
+                     JOIN purchase_receipts pr ON pr.id = pri.purchase_receipt_id
+                     WHERE pr.purchase_order_id = ?'
+                );
+                $receivedStmt->execute([$purchaseOrderId]);
+                $receivedValue = round((float) $receivedStmt->fetchColumn(), 2);
+
+                $paidStmt = $pdo->prepare(
+                    'SELECT COALESCE(SUM(amount), 0) FROM supplier_payments
+                     WHERE purchase_order_id = ? AND is_void = 0'
+                );
+                $paidStmt->execute([$purchaseOrderId]);
+                $paidValue = round((float) $paidStmt->fetchColumn(), 2);
+
+                $remaining = round($receivedValue - $paidValue, 2);
+                if (round($amount, 2) > $remaining + 0.005) {
+                    throw new \InvalidArgumentException(
+                        'This payment exceeds the remaining payable for the purchase order ('
+                        . number_format(max(0, $remaining), 2) . '). '
+                        . 'Use a general supplier payment for any extra amount.'
+                    );
+                }
             }
 
             try {

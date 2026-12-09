@@ -1,6 +1,7 @@
 <?php
 use App\Core\Csrf;
 $hasLinks = $supplier['shopee_url'] || $supplier['tiktok_url'] || $supplier['website_url'];
+$balanceIsCredit = (float) $balance < -0.005;
 ?>
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <div>
@@ -23,7 +24,7 @@ $hasLinks = $supplier['shopee_url'] || $supplier['tiktok_url'] || $supplier['web
     <div class="col-6 col-lg-3"><div class="stat-card"><div class="stat-label">Purchase orders</div><div class="stat-value"><?= count($orders) ?></div></div></div>
     <div class="col-6 col-lg-3"><div class="stat-card"><div class="stat-label">Outstanding POs</div><div class="stat-value"><?= (int) $openOrders ?></div></div></div>
     <div class="col-6 col-lg-3"><div class="stat-card"><div class="stat-label">Received value</div><div class="stat-value"><?= money($receivedValue) ?></div><div class="stat-hint">Actual received materials</div></div></div>
-    <div class="col-6 col-lg-3"><div class="stat-card"><div class="stat-label">Balance</div><div class="stat-value"><?= money($balance) ?></div><div class="stat-hint">Received value − payments</div></div></div>
+    <div class="col-6 col-lg-3"><div class="stat-card"><div class="stat-label"><?= $balanceIsCredit ? 'Credit' : 'Balance' ?></div><div class="stat-value"><?= money(abs((float) $balance)) ?></div><div class="stat-hint"><?= $balanceIsCredit ? 'Payments exceed received value (supplier credit)' : 'Received value − payments' ?></div></div></div>
 </div>
 
 <div class="row g-3">

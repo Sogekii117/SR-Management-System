@@ -27,32 +27,42 @@ $fieldError = fn (string $key): string => isset($errors[$key])
                     </select>
                 </div>
                 <div class="col-sm-6">
-                    <label class="form-label">Unit of measurement</label>
+                    <label class="form-label">Stock unit (unit of measurement)</label>
                     <select name="unit_id" class="form-select">
                         <option value="">No unit</option>
                         <?php foreach ($units as $unit): ?>
                             <option value="<?= (int) $unit['id'] ?>" <?= (string) ($material['unit_id'] ?? '') === (string) $unit['id'] ? 'selected' : '' ?>><?= e($unit['name']) ?> (<?= e($unit['abbreviation']) ?>)</option>
                         <?php endforeach; ?>
                     </select>
+                    <div class="form-text">
+                        This is the unit your stock is counted in. Cost and opening stock below use this same unit.
+                        Buying in another unit? Set up a
+                        <a href="<?= url('settings/conversions', array_filter(['material_id' => $material['id'] ?? null])) ?>">unit conversion</a>.
+                    </div>
                 </div>
                 <div class="col-sm-6">
                     <label class="form-label">Minimum stock level</label>
                     <input type="number" step="0.001" min="0" name="min_stock" class="form-control" value="<?= $value('min_stock', '0') ?>">
+                    <div class="form-text">Used for low-stock warnings, in the stock unit.</div>
                     <?= $fieldError('min_stock') ?>
                 </div>
                 <div class="col-sm-6">
-                    <label class="form-label">Cost per unit</label>
+                    <label class="form-label">Cost per stock unit</label>
                     <div class="input-group">
                         <span class="input-group-text">₱</span>
                         <input type="number" step="0.01" min="0" name="cost_per_unit" class="form-control" value="<?= $value('cost_per_unit', '0.00') ?>">
                     </div>
+                    <div class="form-text">The price of one stock unit. Recipes use this to estimate material cost.</div>
                     <?= $fieldError('cost_per_unit') ?>
                 </div>
                 <?php if (!$isEdit): ?>
                     <div class="col-sm-6">
-                        <label class="form-label">Opening stock</label>
+                        <label class="form-label">Opening stock (already on hand)</label>
                         <input type="number" step="0.001" min="0" name="initial_stock" class="form-control" value="0">
-                        <div class="form-text">Recorded as an initial stock movement.</div>
+                        <div class="form-text">
+                            How much you already have right now, in the stock unit. It is recorded once as an initial
+                            stock movement. Later changes go through the stock ledger, not this form.
+                        </div>
                     </div>
                 <?php endif; ?>
             </div>

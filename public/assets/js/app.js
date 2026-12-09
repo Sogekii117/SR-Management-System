@@ -100,8 +100,17 @@ document.addEventListener('click', function (event) {
     });
     const orderDiscount = parseFloat(document.getElementById('order-discount')?.value) || 0;
     const total = Math.max(0, subtotal - orderDiscount);
-    document.getElementById('order-subtotal').textContent = subtotal.toFixed(2);
-    document.getElementById('order-total').textContent = total.toFixed(2);
+    document.querySelectorAll('.js-subtotal').forEach(function (el) { el.textContent = subtotal.toFixed(2); });
+    document.querySelectorAll('.js-discount').forEach(function (el) { el.textContent = orderDiscount.toFixed(2); });
+    document.querySelectorAll('.js-total').forEach(function (el) { el.textContent = total.toFixed(2); });
+
+    const payment = parseFloat(document.getElementById('initial-payment')?.value) || 0;
+    const balanceEl = document.getElementById('order-balance');
+    if (balanceEl) {
+      const balance = total - payment;
+      balanceEl.textContent = balance < -0.004 ? '0.00 (payment exceeds total)' : balance.toFixed(2);
+      balanceEl.classList.toggle('text-danger', balance < -0.004);
+    }
   }
 
   function pricingFor(productId, variantId) {
@@ -126,10 +135,17 @@ document.addEventListener('click', function (event) {
 
     const cost = Number(info.cost) || 0;
     const price = parseFloat(priceInput?.value) || 0;
+    const suggested = Number(info.price ?? info.base_price ?? 0);
     const margin = price > 0 && cost > 0 ? ((price - cost) / price * 100) : null;
     const main = document.createElement('div');
-    main.textContent = 'Est. cost ' + cost.toFixed(2) + (margin !== null ? ' · margin ' + margin.toFixed(1) + '%' : '');
+    main.innerHTML = '<strong>Suggested ₱ ' + suggested.toFixed(2) + '</strong> from product setup'
+      + ' · Est. cost ₱ ' + cost.toFixed(2)
+      + (margin !== null ? ' · margin ' + margin.toFixed(1) + '%' : '');
     summary.appendChild(main);
+    const note = document.createElement('div');
+    note.className = 'text-muted';
+    note.textContent = 'You can change the unit price for this order.';
+    summary.appendChild(note);
     if (info.warnings && info.warnings.length) {
       const warning = document.createElement('div');
       warning.className = 'text-danger';
@@ -188,5 +204,6 @@ document.addEventListener('click', function (event) {
   if (addButton) addButton.addEventListener('click', addRow);
   container.querySelectorAll('.order-item-row').forEach(bindRow);
   document.getElementById('order-discount')?.addEventListener('input', recalc);
+  document.getElementById('initial-payment')?.addEventListener('input', recalc);
   renumber();
 })();

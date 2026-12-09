@@ -38,6 +38,12 @@ class Router
             return;
         }
 
+        if (!in_array($route, $publicRoutes, true) && !Auth::can($route)) {
+            http_response_code(403);
+            View::render('errors/403', [], 'layouts/auth');
+            return;
+        }
+
         $handler = $this->routes[$route];
         if (!str_contains($handler, '@')) {
             http_response_code(500);

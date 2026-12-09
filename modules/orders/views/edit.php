@@ -8,7 +8,7 @@ $canManageItems = in_array($order['status'], ['pending', 'confirmed'], true);
 <div class="d-flex justify-content-between align-items-center mb-3">
     <div>
         <span class="badge bg-<?= badge_class($order['status']) ?>"><?= e(status_label($order['status'])) ?></span>
-        <span class="text-muted small ms-1"><?= e($order['order_number']) ?></span>
+        <span class="text-muted small ms-1"><?= e($order['order_number']) ?><?= !empty($order['order_name']) ? ' · ' . e($order['order_name']) : '' ?></span>
     </div>
     <a href="<?= url('orders/view', ['id' => $order['id']]) ?>" class="btn btn-sm btn-outline-secondary">Back to order</a>
 </div>
@@ -39,6 +39,12 @@ $canManageItems = in_array($order['status'], ['pending', 'confirmed'], true);
                                     <option value="<?= (int) $channel['id'] ?>" <?= (string) $order['sales_channel_id'] === (string) $channel['id'] ? 'selected' : '' ?>><?= e($channel['name']) ?></option>
                                 <?php endforeach; ?>
                             </select>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">Order name <span class="text-muted fw-normal">(optional)</span></label>
+                            <input type="text" name="order_name" class="form-control" maxlength="150" placeholder="e.g. Garcia wedding invites" value="<?= $value('order_name') ?>">
+                            <div class="form-text">Shown with the order number and included in order search.</div>
+                            <?= $fieldError('order_name') ?>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label required">Order date</label>

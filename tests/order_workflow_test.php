@@ -156,6 +156,7 @@ try {
             [
                 'customer_id' => $customerId,
                 'sales_channel_id' => null,
+                'order_name' => $marker . ' Garcia wedding invites',
                 'order_date' => today(),
                 'due_date' => date('Y-m-d', strtotime('+7 days')),
                 'status' => 'pending',
@@ -170,6 +171,22 @@ try {
         );
         $order = $orderRow($orderId);
         $check((int) $order['customer_id'] === $customerId, 'order is linked to the existing customer');
+        $check($order['order_name'] === $marker . ' Garcia wedding invites', 'optional order name is stored');
+        $nameSearch = $pdo->prepare('SELECT COUNT(*) FROM orders o LEFT JOIN customers c ON c.id = o.customer_id
+            WHERE o.order_number LIKE ? OR o.order_name LIKE ? OR c.name LIKE ?');
+        $nameSearch->execute(['%Garcia wedding invites%', '%Garcia wedding invites%', '%Garcia wedding invites%']);
+        $check((int) $nameSearch->fetchColumn() === 1, 'orders can be searched by order name');
+
+        OrderService::updateDetails($orderId, [
+            'customer_id' => $customerId,
+            'sales_channel_id' => null,
+            'order_name' => $marker . ' Garcia wedding invites (final)',
+            'order_date' => today(),
+            'due_date' => date('Y-m-d', strtotime('+7 days')),
+            'notes' => $marker . ' order',
+            'discount' => 25.00,
+        ]);
+        $check($orderRow($orderId)['order_name'] === $marker . ' Garcia wedding invites (final)', 'order name can be edited');
         $check(abs((float) $order['subtotal'] - 245) < 0.01 && abs((float) $order['total_amount'] - 220) < 0.01, 'order totals and discount are calculated server-side');
         $check(abs((float) $order['amount_paid'] - 100) < 0.01, 'initial payment updated the order paid amount');
 
@@ -233,6 +250,8 @@ try {
         $inlineCustomer = $pdo->prepare('SELECT name FROM customers WHERE id = ?');
         $inlineCustomer->execute([(int) $inlineOrder['customer_id']]);
         $check($inlineCustomer->fetchColumn() === $inlineName, 'order workflow can register a new customer inline');
+        $check($inlineOrder['order_name'] === null && $inlineOrder['order_number'] !== '',
+            'an order without a name remains valid and keeps its order number');
 
         // ---- 12/13: account and allocation on payment ------------------
         $check(abs(FinanceService::balance($account) - ($accountBefore + 100)) < 0.01, 'financial account balance increased by the initial payment');

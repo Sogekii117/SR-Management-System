@@ -105,6 +105,7 @@ $accountOptions = function () use ($accounts): string {
                     <div class="tab-pane fade show active" id="tab-contrib">
                         <form method="post" action="<?= url('ownership/contribution-store') ?>" class="row g-2 align-items-end mb-3">
                             <?= Csrf::field() ?>
+                            <input type="hidden" name="submission_token" value="<?= e(bin2hex(random_bytes(16))) ?>">
                             <div class="col-sm-4"><label class="form-label small mb-0">Owner</label><select name="owner_id" class="form-select form-select-sm" required><?= $ownerOptions() ?></select></div>
                             <div class="col-sm-3"><label class="form-label small mb-0">Amount</label><input type="number" step="0.01" min="0.01" name="amount" class="form-control form-control-sm" required></div>
                             <div class="col-sm-2"><label class="form-label small mb-0">Date</label><input type="date" name="entry_date" class="form-control form-control-sm" value="<?= today() ?>"></div>
@@ -117,6 +118,7 @@ $accountOptions = function () use ($accounts): string {
                     <div class="tab-pane fade" id="tab-withdraw">
                         <form method="post" action="<?= url('ownership/withdrawal-store') ?>" class="row g-2 align-items-end mb-3">
                             <?= Csrf::field() ?>
+                            <input type="hidden" name="submission_token" value="<?= e(bin2hex(random_bytes(16))) ?>">
                             <div class="col-sm-4"><label class="form-label small mb-0">Owner</label><select name="owner_id" class="form-select form-select-sm" required><?= $ownerOptions() ?></select></div>
                             <div class="col-sm-3"><label class="form-label small mb-0">Amount</label><input type="number" step="0.01" min="0.01" name="amount" class="form-control form-control-sm" required></div>
                             <div class="col-sm-2"><label class="form-label small mb-0">Date</label><input type="date" name="entry_date" class="form-control form-control-sm" value="<?= today() ?>"></div>
@@ -129,6 +131,7 @@ $accountOptions = function () use ($accounts): string {
                     <div class="tab-pane fade" id="tab-profit">
                         <form method="post" action="<?= url('ownership/distribution-store') ?>" class="row g-2 align-items-end mb-3">
                             <?= Csrf::field() ?>
+                            <input type="hidden" name="submission_token" value="<?= e(bin2hex(random_bytes(16))) ?>">
                             <div class="col-sm-4"><label class="form-label small mb-0">Owner</label><select name="owner_id" class="form-select form-select-sm" required><?= $ownerOptions() ?></select></div>
                             <div class="col-sm-3"><label class="form-label small mb-0">Amount</label><input type="number" step="0.01" min="0.01" name="amount" class="form-control form-control-sm" required></div>
                             <div class="col-sm-2"><label class="form-label small mb-0">Date</label><input type="date" name="entry_date" class="form-control form-control-sm" value="<?= today() ?>"></div>

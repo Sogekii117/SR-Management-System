@@ -114,3 +114,42 @@ a:hover { color: var(--sr-green-dark); }
   .sr-content { padding: 18px 14px 40px; }
   .sr-topbar { padding: 10px 14px; }
 }
+
+/* ---------- Order form: keep the summary in view ---------- */
+@media (min-width: 992px) {
+  .sr-summary-col { position: sticky; top: 16px; align-self: flex-start; }
+}
+
+/* ---------- Stacked tables on narrow screens ---------- */
+@media (max-width: 767.98px) {
+  .sr-stack-table thead { display: none; }
+  .sr-stack-table,
+  .sr-stack-table tbody,
+  .sr-stack-table tr,
+  .sr-stack-table td { display: block; width: 100%; }
+  .sr-stack-table tr {
+    border: 1px solid var(--sr-border);
+    border-radius: 10px;
+    margin-bottom: 10px;
+    padding: 6px 12px;
+    background: #fff;
+  }
+  .sr-stack-table td {
+    border: none;
+    padding: 5px 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 14px;
+    text-align: right;
+  }
+  .sr-stack-table td::before {
+    content: attr(data-label);
+    flex: 0 0 40%;
+    text-align: left;
+    font-weight: 600;
+    color: var(--sr-muted);
+  }
+  .sr-stack-table td[data-label=""]::before { content: none; }
+  .sr-stack-table td[data-label=""] { justify-content: flex-end; }
+}

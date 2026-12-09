@@ -46,7 +46,8 @@ $variantOptions = function (string $productId, string $selectedId = '') use ($va
                                     </option>
                                 <?php endforeach; ?>
                             </select>
-                            <button class="btn btn-link btn-sm px-0 mt-1" type="button" data-bs-toggle="collapse" data-bs-target="#new-customer-box">
+                            <div class="form-text">Choose an existing customer, or leave it as a walk-in.</div>
+                            <button class="btn btn-link btn-sm px-0" type="button" data-bs-toggle="collapse" data-bs-target="#new-customer-box">
                                 + Add a new customer instead
                             </button>
                         </div>
@@ -90,6 +91,12 @@ $variantOptions = function (string $productId, string $selectedId = '') use ($va
                                     <div class="form-text">If filled in, this customer is created with the order in the same transaction and the selection above is ignored.</div>
                                 </div>
                             </div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">Order name <span class="text-muted fw-normal">(optional)</span></label>
+                            <input type="text" name="order_name" class="form-control" maxlength="150" placeholder="e.g. Garcia wedding invites" value="<?= $orderValue('order_name') ?>">
+                            <div class="form-text">A short name to recognise this order. It is shown with the order number and can be searched.</div>
+                            <?= $fieldError('order_name') ?>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label required">Order date</label>
@@ -152,8 +159,9 @@ $variantOptions = function (string $productId, string $selectedId = '') use ($va
                                         <input type="number" step="0.001" min="0.001" data-name="quantity" name="items[<?= $index ?>][quantity]" class="form-control form-control-sm" value="<?= e($row['quantity'] ?? '1') ?>">
                                     </div>
                                     <div class="col-4 col-md-2">
-                                        <label class="form-label mb-0 small">Unit price</label>
+                                        <label class="form-label mb-0 small">Unit price <span class="text-muted fw-normal">(editable)</span></label>
                                         <input type="number" step="0.01" min="0" data-name="unit_price" name="items[<?= $index ?>][unit_price]" class="form-control form-control-sm" value="<?= e($row['unit_price'] ?? '') ?>">
+                                        <div class="form-text small">Suggested from the product setup; you can change it for this order.</div>
                                     </div>
                                     <div class="col-4 col-md-2">
                                         <label class="form-label mb-0 small">Line discount</label>
@@ -198,8 +206,9 @@ $variantOptions = function (string $productId, string $selectedId = '') use ($va
                                     <input type="number" step="0.001" min="0.001" data-name="quantity" class="form-control form-control-sm" value="1">
                                 </div>
                                 <div class="col-4 col-md-2">
-                                    <label class="form-label mb-0 small">Unit price</label>
+                                    <label class="form-label mb-0 small">Unit price <span class="text-muted fw-normal">(editable)</span></label>
                                     <input type="number" step="0.01" min="0" data-name="unit_price" class="form-control form-control-sm" value="">
+                                    <div class="form-text small">Suggested from the product setup; you can change it for this order.</div>
                                 </div>
                                     <div class="col-4 col-md-2">
                                         <label class="form-label mb-0 small">Line discount</label>
@@ -224,26 +233,38 @@ $variantOptions = function (string $productId, string $selectedId = '') use ($va
                             </div>
                         </div>
                     </template>
+
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 border-top mt-2 pt-2 small">
+                        <span class="text-muted">Running total</span>
+                        <span>
+                            Subtotal <span class="amount">₱ <span class="js-subtotal"><?= number_format($runningSubtotal, 2) ?></span></span>
+                            <span class="text-muted mx-1">·</span>
+                            Discount <span class="amount">₱ <span class="js-discount"><?= number_format($runningDiscount, 2) ?></span></span>
+                            <span class="text-muted mx-1">·</span>
+                            <strong>Total <span class="amount">₱ <span class="js-total"><?= number_format($runningTotal, 2) ?></span></span></strong>
+                        </span>
+                    </div>
                 </div>
             </div>
         </div>
 
-        <div class="col-lg-4">
+        <div class="col-lg-4 sr-summary-col">
             <div class="card mb-3">
                 <div class="card-header">Totals</div>
                 <div class="card-body">
                     <div class="d-flex justify-content-between mb-2">
-                        <span class="text-muted">Subtotal</span>
-                        <span class="amount">₱ <span id="order-subtotal"><?= number_format($runningSubtotal, 2) ?></span></span>
+                        <span class="text-muted">Subtotal <span class="small">(items − line discounts)</span></span>
+                        <span class="amount">₱ <span id="order-subtotal" class="js-subtotal"><?= number_format($runningSubtotal, 2) ?></span></span>
                     </div>
                     <div class="mb-2">
                         <label class="form-label">Order discount</label>
                         <input type="number" step="0.01" min="0" id="order-discount" name="discount" class="form-control" value="<?= $orderValue('discount', '0.00') ?>">
+                        <div class="form-text">Taken off the subtotal to get the total.</div>
                         <?= $fieldError('discount') ?>
                     </div>
                     <div class="d-flex justify-content-between border-top pt-2">
                         <span class="fw-semibold">Total</span>
-                        <span class="amount fw-bold">₱ <span id="order-total"><?= number_format($runningTotal, 2) ?></span></span>
+                        <span class="amount fw-bold">₱ <span id="order-total" class="js-total"><?= number_format($runningTotal, 2) ?></span></span>
                     </div>
                 </div>
             </div>
@@ -253,8 +274,13 @@ $variantOptions = function (string $productId, string $selectedId = '') use ($va
                 <div class="card-body">
                     <div class="mb-2">
                         <label class="form-label">Amount</label>
-                        <input type="number" step="0.01" min="0" name="initial_payment" class="form-control" value="<?= $orderValue('initial_payment', '0.00') ?>">
+                        <input type="number" step="0.01" min="0" id="initial-payment" name="initial_payment" class="form-control" value="<?= $orderValue('initial_payment', '0.00') ?>">
+                        <div class="form-text">Leave at 0 if the customer is not paying yet.</div>
                         <?= $fieldError('initial_payment') ?>
+                    </div>
+                    <div class="d-flex justify-content-between small border-top pt-2 mb-2">
+                        <span class="text-muted">Balance after this payment</span>
+                        <span class="amount fw-semibold">₱ <span id="order-balance"><?= number_format(max(0, $runningTotal - (float) ($order['initial_payment'] ?? 0)), 2) ?></span></span>
                     </div>
                     <div class="mb-2">
                         <label class="form-label">Received into account</label>

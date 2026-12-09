@@ -8,7 +8,7 @@ use App\Core\Controller;
 use App\Core\Database;
 use App\Core\Flash;
 use App\Core\Validator;
-use App\Services\FinanceService;
+use App\Services\OwnerFinanceService;
 
 class OwnershipController extends Controller
 {
@@ -64,8 +64,8 @@ class OwnershipController extends Controller
     public function storeOwner(): void
     {
         $name = $this->input('name');
-        if ($name === '') {
-            Flash::set('danger', 'Owner name is required.');
+        if ($name === '' || mb_strlen($name) > 150) {
+            Flash::set('danger', 'Owner name is required (150 characters maximum).');
             $this->redirect('ownership');
         }
         $pdo = Database::connection();
@@ -82,6 +82,14 @@ class OwnershipController extends Controller
         $percent = (float) ($_POST['share_percent'] ?? 0);
         $date = $this->input('effective_date') ?: today();
 
+        $validator = (new Validator(array_merge($_POST, ['effective_date' => $date])))
+            ->numeric('share_percent', 'Share')
+            ->date('effective_date', 'Effective date')
+            ->max('notes', 255, 'Notes');
+        if ($validator->fails()) {
+            Flash::set('danger', implode(' ', $validator->errors()));
+            $this->redirect('ownership');
+        }
         if ($ownerId <= 0 || $percent < 0 || $percent > 100) {
             Flash::set('danger', 'Enter a share between 0 and 100.');
             $this->redirect('ownership');
@@ -125,59 +133,21 @@ class OwnershipController extends Controller
      */
     private function recordOwnerMoney(string $kind): void
     {
-        $ownerId = (int) $this->post('owner_id');
-        $amount = (float) ($_POST['amount'] ?? 0);
-        $accountId = (int) ($_POST['account_id'] ?? 0);
-        $date = $this->input('entry_date') ?: today();
-        $notes = $this->input('notes') ?: null;
-
-        if ($ownerId <= 0 || $amount <= 0) {
-            Flash::set('danger', 'Choose an owner and enter an amount greater than zero.');
+        try {
+            $result = OwnerFinanceService::recordMovement($kind, $_POST, Auth::id());
+        } catch (\InvalidArgumentException $e) {
+            Flash::set('danger', $e->getMessage());
             $this->redirect('ownership');
+        } catch (\PDOException $e) {
+            if ($e->getCode() === '23000' && (int) ($e->errorInfo[1] ?? 0) === 1062) {
+                Flash::set('warning', 'This entry was already submitted. Nothing was recorded twice.');
+                $this->redirect('ownership');
+            }
+            throw $e;
         }
 
-        $pdo = Database::connection();
-        $ownerStmt = $pdo->prepare('SELECT * FROM owners WHERE id = ?');
-        $ownerStmt->execute([$ownerId]);
-        $owner = $ownerStmt->fetch();
-        if (!$owner) {
-            Flash::set('danger', 'Owner not found.');
-            $this->redirect('ownership');
-        }
-
-        $typeMap = [
-            'contribution' => ['tx' => 'owner_contribution', 'table' => 'capital_contributions', 'date' => 'contribution_date', 'label' => 'Capital contribution'],
-            'withdrawal'   => ['tx' => 'owner_withdrawal', 'table' => 'owner_withdrawals', 'date' => 'withdrawal_date', 'label' => 'Owner withdrawal'],
-            'distribution' => ['tx' => 'profit_distribution', 'table' => 'profit_distributions', 'date' => 'distribution_date', 'label' => 'Profit distribution'],
-        ];
-        $meta = $typeMap[$kind];
-
-        Database::transaction(function () use ($pdo, $meta, $owner, $amount, $accountId, $date, $notes) {
-            // Insert the owner record first.
-            $columns = ['owner_id', 'amount', $meta['date'], 'account_id', 'notes'];
-            $values = [$owner['id'], $amount, $date, $accountId ?: null, $notes];
-            if ($meta['table'] === 'profit_distributions') {
-                $columns[] = 'period_label';
-                $values[] = $this->input('period_label') ?: null;
-            }
-            $placeholders = implode(', ', array_fill(0, count($columns), '?'));
-            $pdo->prepare("INSERT INTO {$meta['table']} (" . implode(', ', $columns) . ") VALUES ({$placeholders})")
-                ->execute($values);
-            $recordId = (int) $pdo->lastInsertId();
-
-            $txId = null;
-            if ($accountId > 0) {
-                $txId = FinanceService::record(
-                    $accountId, $meta['tx'], $amount, $date, $meta['table'], $recordId,
-                    $meta['label'] . ' · ' . $owner['name'], Auth::id()
-                );
-                $pdo->prepare("UPDATE {$meta['table']} SET financial_transaction_id = ? WHERE id = ?")
-                    ->execute([$txId, $recordId]);
-            }
-        });
-
-        ActivityLog::record('owner_' . $kind, 'owner', (int) $owner['id'], money($amount));
-        Flash::set('success', $meta['label'] . ' recorded.');
+        ActivityLog::record('owner_' . $kind, 'owner', (int) ($_POST['owner_id'] ?? 0), money((float) ($_POST['amount'] ?? 0)));
+        Flash::set('success', $result['label'] . ' recorded.');
         $this->redirect('ownership');
     }
 }

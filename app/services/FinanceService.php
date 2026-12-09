@@ -24,18 +24,19 @@ class FinanceService
         int|string|null $referenceId = null,
         ?string $description = null,
         ?int $userId = null,
-        ?string $transferGroupId = null
+        ?string $transferGroupId = null,
+        ?string $submissionToken = null
     ): int {
         $stmt = Database::connection()->prepare(
             'INSERT INTO financial_transactions
                 (account_id, transaction_type, amount, reference_type, reference_id,
-                 transfer_group_id, description, transaction_date, created_by)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                 transfer_group_id, description, transaction_date, created_by, submission_token)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
             $accountId, $type, round($amount, 2), $referenceType,
             $referenceId !== null ? (int) $referenceId : null,
-            $transferGroupId, $description, $date, $userId,
+            $transferGroupId, $description, $date, $userId, $submissionToken,
         ]);
         $id = (int) Database::connection()->lastInsertId();
 
@@ -46,6 +47,12 @@ class FinanceService
         }
 
         return $id;
+    }
+
+    /** Ledger effect of one transaction on its account balance. */
+    public static function signedAmount(string $type, float $amount): float
+    {
+        return in_array($type, self::INFLOW_TYPES, true) ? $amount : -$amount;
     }
 
     /** Current balance = opening balance + signed ledger sum (voids excluded). */
@@ -72,7 +79,8 @@ class FinanceService
         float $amount,
         string $date,
         ?string $notes,
-        ?int $userId
+        ?int $userId,
+        ?string $submissionToken = null
     ): string {
         if ($fromAccountId === $toAccountId) {
             throw new \InvalidArgumentException('Choose two different accounts.');
@@ -81,15 +89,21 @@ class FinanceService
             throw new \InvalidArgumentException('Transfer amount must be greater than zero.');
         }
 
-        return Database::transaction(function () use ($fromAccountId, $toAccountId, $amount, $date, $notes, $userId) {
+        return Database::transaction(function () use ($fromAccountId, $toAccountId, $amount, $date, $notes, $userId, $submissionToken) {
             $groupId = 'TRF-' . date('YmdHis') . '-' . bin2hex(random_bytes(3));
 
             $pdo = Database::connection();
+            $accountCheck = $pdo->prepare('SELECT COUNT(*) FROM financial_accounts WHERE id IN (?, ?)');
+            $accountCheck->execute([$fromAccountId, $toAccountId]);
+            if ((int) $accountCheck->fetchColumn() < 2) {
+                throw new \InvalidArgumentException('Choose two valid accounts.');
+            }
+
             $pdo->prepare(
                 'INSERT INTO account_transfers
-                    (transfer_group_id, from_account_id, to_account_id, amount, transfer_date, notes, created_by)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)'
-            )->execute([$groupId, $fromAccountId, $toAccountId, $amount, $date, $notes, $userId]);
+                    (transfer_group_id, submission_token, from_account_id, to_account_id, amount, transfer_date, notes, created_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            )->execute([$groupId, $submissionToken, $fromAccountId, $toAccountId, $amount, $date, $notes, $userId]);
 
             self::record($fromAccountId, 'transfer_out', $amount, $date, 'account_transfer', null,
                 $notes ?: 'Transfer out', $userId, $groupId);
@@ -104,8 +118,8 @@ class FinanceService
     {
         Database::connection()->prepare(
             'UPDATE financial_transactions
-             SET is_void = 1, void_reason = ?
+             SET is_void = 1, void_reason = ?, voided_by = ?, voided_at = NOW()
              WHERE id = ? AND is_void = 0'
-        )->execute([$reason, $transactionId]);
+        )->execute([$reason, $userId, $transactionId]);
     }
 }

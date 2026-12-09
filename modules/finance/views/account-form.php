@@ -30,6 +30,7 @@ $fieldError = fn (string $key): string => isset($errors[$key])
                         <span class="input-group-text">₱</span>
                         <input type="number" step="0.01" name="opening_balance" class="form-control" value="<?= $value('opening_balance', '0.00') ?>">
                     </div>
+                    <div class="form-text">The starting amount. The current balance is this plus all posted transactions (voids excluded).</div>
                     <?= $fieldError('opening_balance') ?>
                 </div>
             </div>

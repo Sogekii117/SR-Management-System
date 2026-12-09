@@ -37,6 +37,28 @@ class Auth
         return $user ? (int) $user['id'] : null;
     }
 
+    public static function role(): ?string
+    {
+        $user = self::user();
+        return $user ? (string) $user['role'] : null;
+    }
+
+    public static function isOwner(): bool
+    {
+        return self::role() === 'owner';
+    }
+
+    public static function isAdmin(): bool
+    {
+        return Permission::atLeast(self::role(), 'admin');
+    }
+
+    /** Whether the current user may access a route. */
+    public static function can(string $route): bool
+    {
+        return Permission::allows(self::role(), $route);
+    }
+
     public static function attempt(string $username, string $password): bool
     {
         $stmt = Database::connection()->prepare(

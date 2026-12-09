@@ -48,7 +48,7 @@ $ruleLabel = static function (array $rule): string {
         <div class="stat-card">
             <div class="stat-label">Designated to funds</div>
             <div class="stat-value"><?= money($overview['designated']) ?></div>
-            <div class="stat-hint">Remaining internal designation</div>
+            <div class="stat-hint">A plan for money already in accounts, not extra cash</div>
         </div>
     </div>
     <div class="col-6 col-lg-3">
@@ -69,8 +69,9 @@ $ruleLabel = static function (array $rule): string {
 
 <div class="alert alert-light border small">
     Allocation labels how eligible business money should be used. It never moves money or changes a financial account
-    balance. Eligible receipts (customer payments and income) are allocated automatically using the rules below;
-    transfers, owner contributions, withdrawals and debt payments are never allocated.
+    balance: the amounts under “Fund breakdown” are a plan for money already sitting in your accounts, not extra cash.
+    Eligible receipts (customer payments and income) are allocated automatically using the rules below;
+    transfers, expenses, supplier payments, debt payments, owner contributions and withdrawals are never allocated.
 </div>
 
 <!-- Fund breakdown -->
@@ -246,6 +247,7 @@ $ruleLabel = static function (array $rule): string {
             <div class="tab-pane fade show active" id="tab-allocate">
                 <form method="post" action="<?= url('allocation/manual-store') ?>" class="row g-2 align-items-end">
                     <?= Csrf::field() ?>
+                    <input type="hidden" name="submission_token" value="<?= e(bin2hex(random_bytes(16))) ?>">
                     <div class="col-md-4">
                         <label class="form-label">Fund</label>
                         <select name="allocation_category_id" class="form-select" required>
@@ -272,6 +274,7 @@ $ruleLabel = static function (array $rule): string {
             <div class="tab-pane fade" id="tab-reassign">
                 <form method="post" action="<?= url('allocation/reassign-store') ?>" class="row g-2 align-items-end">
                     <?= Csrf::field() ?>
+                    <input type="hidden" name="submission_token" value="<?= e(bin2hex(random_bytes(16))) ?>">
                     <div class="col-md-3">
                         <label class="form-label">From fund</label>
                         <select name="from_category_id" class="form-select" required>
@@ -303,6 +306,7 @@ $ruleLabel = static function (array $rule): string {
             <div class="tab-pane fade" id="tab-spend">
                 <form method="post" action="<?= url('allocation/spend-store') ?>" class="row g-2 align-items-end">
                     <?= Csrf::field() ?>
+                    <input type="hidden" name="submission_token" value="<?= e(bin2hex(random_bytes(16))) ?>">
                     <div class="col-md-3">
                         <label class="form-label">Fund</label>
                         <select name="allocation_category_id" class="form-select" required>

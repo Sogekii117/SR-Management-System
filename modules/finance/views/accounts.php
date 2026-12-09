@@ -1,7 +1,7 @@
 <?php
 ?>
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <span class="text-muted small">Where your money physically sits.</span>
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <span class="text-muted small">Where your money physically sits. Total across accounts: <strong><?= money($total) ?></strong></span>
     <a href="<?= url('accounts/create') ?>" class="btn btn-primary btn-sm">New account</a>
 </div>
 <div class="card">
@@ -19,7 +19,10 @@
                     <td class="text-end amount"><?= money($account['opening_balance']) ?></td>
                     <td class="text-end amount fw-semibold"><?= money($account['balance']) ?></td>
                     <td><span class="badge bg-<?= $account['is_active'] ? 'success' : 'secondary' ?>"><?= $account['is_active'] ? 'Active' : 'Inactive' ?></span></td>
-                    <td class="text-end"><a href="<?= url('accounts/edit', ['id' => $account['id']]) ?>" class="btn btn-sm btn-outline-secondary">Edit</a></td>
+                    <td class="text-end text-nowrap">
+                        <a href="<?= url('finance/transactions', ['account_id' => $account['id']]) ?>" class="btn btn-sm btn-outline-secondary">Transactions</a>
+                        <a href="<?= url('accounts/edit', ['id' => $account['id']]) ?>" class="btn btn-sm btn-outline-secondary">Edit</a>
+                    </td>
                 </tr>
             <?php endforeach; ?>
             </tbody>

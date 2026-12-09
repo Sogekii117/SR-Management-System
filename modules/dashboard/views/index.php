@@ -50,7 +50,10 @@ $receivable = (float) $unpaid['amount'] + (float) $partial['amount'];
                     <?php endif; ?>
                     <?php foreach ($recentOrders as $order): ?>
                         <tr>
-                            <td><a href="<?= url('orders/view', ['id' => $order['id']]) ?>"><?= e($order['order_number']) ?></a></td>
+                            <td>
+                                <a href="<?= url('orders/view', ['id' => $order['id']]) ?>"><?= e($order['order_number']) ?></a>
+                                <?php if (!empty($order['order_name'])): ?><div class="small text-muted"><?= e($order['order_name']) ?></div><?php endif; ?>
+                            </td>
                             <td><?= e($order['customer_name'] ?? 'Walk-in') ?></td>
                             <td class="text-end amount"><?= money($order['total_amount']) ?></td>
                             <td>

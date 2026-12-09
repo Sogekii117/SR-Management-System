@@ -7,6 +7,7 @@ use App\Core\Auth;
 use App\Core\Controller;
 use App\Core\Database;
 use App\Core\Flash;
+use App\Core\Validator;
 use App\Models\Setting;
 use App\Services\AllocationService;
 
@@ -71,10 +72,11 @@ class AllocationController extends Controller
     {
         $id = (int) $this->query('id', 0);
         $stmt = Database::connection()->prepare(
-            'SELECT ft.*, fa.name AS account_name, u.name AS user_name
+            'SELECT ft.*, fa.name AS account_name, u.name AS user_name, vu.name AS voided_by_name
              FROM financial_transactions ft
              JOIN financial_accounts fa ON fa.id = ft.account_id
              LEFT JOIN users u ON u.id = ft.created_by
+             LEFT JOIN users vu ON vu.id = ft.voided_by
              WHERE ft.id = ?'
         );
         $stmt->execute([$id]);
@@ -89,6 +91,7 @@ class AllocationController extends Controller
             'tx'        => $tx,
             'records'   => AllocationService::transactionRecords($id),
             'overview'  => AllocationService::overview(),
+            'activeRuleCount' => AllocationService::activeRuleCount(),
             'subnav'    => money_subnav('allocation'),
         ]);
     }
@@ -236,13 +239,24 @@ class AllocationController extends Controller
         $amount = (float) ($_POST['amount'] ?? 0);
         $date = $this->input('allocation_date') ?: today();
         $notes = $this->input('notes') ?: null;
+        $token = trim((string) $this->post('submission_token', '')) ?: null;
+
+        if (!$this->validDate($date)) {
+            Flash::set('danger', 'Enter a valid allocation date.');
+            $this->redirect('allocation');
+        }
 
         try {
-            $id = AllocationService::manualAllocate($categoryId, $amount, $date, Auth::id(), $notes);
+            $id = AllocationService::manualAllocate($categoryId, $amount, $date, Auth::id(), $notes, $token);
             ActivityLog::record('allocation_manual', 'allocation', $id, money($amount));
             Flash::set('success', 'Manual allocation recorded. Account balances were not changed.');
         } catch (\InvalidArgumentException $e) {
             Flash::set('danger', $e->getMessage());
+        } catch (\PDOException $e) {
+            if (!$this->duplicateSubmission($e)) {
+                throw $e;
+            }
+            Flash::set('warning', 'This allocation was already submitted. Nothing was recorded twice.');
         }
         $this->redirect('allocation');
     }
@@ -254,13 +268,24 @@ class AllocationController extends Controller
         $amount = (float) ($_POST['amount'] ?? 0);
         $date = $this->input('allocation_date') ?: today();
         $notes = $this->input('notes') ?: null;
+        $token = trim((string) $this->post('submission_token', '')) ?: null;
+
+        if (!$this->validDate($date)) {
+            Flash::set('danger', 'Enter a valid allocation date.');
+            $this->redirect('allocation');
+        }
 
         try {
-            AllocationService::reassign($from, $to, $amount, $date, Auth::id(), $notes);
+            AllocationService::reassign($from, $to, $amount, $date, Auth::id(), $notes, $token);
             ActivityLog::record('allocation_reassigned', 'allocation', null, money($amount));
             Flash::set('success', 'Funds reassigned. Account balances were not changed.');
         } catch (\InvalidArgumentException $e) {
             Flash::set('danger', $e->getMessage());
+        } catch (\PDOException $e) {
+            if (!$this->duplicateSubmission($e)) {
+                throw $e;
+            }
+            Flash::set('warning', 'This reassignment was already submitted. Nothing was recorded twice.');
         }
         $this->redirect('allocation');
     }
@@ -272,18 +297,34 @@ class AllocationController extends Controller
         $accountId = (int) $this->post('account_id');
         $date = $this->input('allocation_date') ?: today();
         $description = $this->input('notes') ?: null;
+        $token = trim((string) $this->post('submission_token', '')) ?: null;
 
         if ($accountId <= 0) {
             Flash::set('danger', 'Choose the account the money was spent from.');
             $this->redirect('allocation');
         }
+        $accountCheck = Database::connection()->prepare('SELECT id FROM financial_accounts WHERE id = ? AND is_active = 1');
+        $accountCheck->execute([$accountId]);
+        if (!$accountCheck->fetch()) {
+            Flash::set('danger', 'Choose an active account the money was spent from.');
+            $this->redirect('allocation');
+        }
+        if (!$this->validDate($date)) {
+            Flash::set('danger', 'Enter a valid spending date.');
+            $this->redirect('allocation');
+        }
 
         try {
-            $txId = AllocationService::spend($categoryId, $amount, $accountId, $date, $description, Auth::id());
+            $txId = AllocationService::spend($categoryId, $amount, $accountId, $date, $description, Auth::id(), $token);
             ActivityLog::record('allocation_spend', 'allocation', $txId, money($amount));
             Flash::set('success', 'Fund spending recorded as an expense and the fund balance was reduced.');
         } catch (\InvalidArgumentException $e) {
             Flash::set('danger', $e->getMessage());
+        } catch (\PDOException $e) {
+            if (!$this->duplicateSubmission($e)) {
+                throw $e;
+            }
+            Flash::set('warning', 'This spending was already submitted. Nothing was recorded twice.');
         }
         $this->redirect('allocation');
     }
@@ -313,5 +354,18 @@ class AllocationController extends Controller
     public function store(): void
     {
         $this->manualStore();
+    }
+
+    private function validDate(string $date): bool
+    {
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date, $parts) !== 1) {
+            return false;
+        }
+        return checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1]);
+    }
+
+    private function duplicateSubmission(\PDOException $e): bool
+    {
+        return $e->getCode() === '23000' && (int) ($e->errorInfo[1] ?? 0) === 1062;
     }
 }

@@ -267,7 +267,7 @@ $isOverdue = !empty($order['expected_date']) && $order['expected_date'] < today(
                 <dl class="row mb-0 small">
                     <dt class="col-6 text-muted">Order total</dt><dd class="col-6 text-end amount"><?= money($order['total_amount']) ?></dd>
                     <dt class="col-6 text-muted">Amount paid</dt><dd class="col-6 text-end amount"><?= money($paid) ?></dd>
-                    <dt class="col-6 fw-semibold">Outstanding</dt><dd class="col-6 text-end amount fw-semibold"><?= money($outstanding) ?></dd>
+                    <dt class="col-6 fw-semibold"><?= (float) $outstanding < -0.005 ? 'Credit' : 'Outstanding' ?></dt><dd class="col-6 text-end amount fw-semibold"><?= money(abs((float) $outstanding)) ?></dd>
                 </dl>
             </div>
             <?php if ($supplier): ?>

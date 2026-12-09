@@ -250,12 +250,20 @@ class SettingsController extends Controller
             $edit = $stmt->fetch() ?: null;
         }
 
+        // Prefill the form when linked from a recipe that is missing a conversion.
+        $prefill = [
+            'material_id'  => (int) $this->query('material_id', 0),
+            'from_unit_id' => (int) $this->query('from_unit_id', 0),
+            'to_unit_id'   => (int) $this->query('to_unit_id', 0),
+        ];
+
         $this->view('settings/conversions', [
             'pageTitle'  => 'Unit conversions',
             'conversions'=> $conversions,
             'units'      => $units,
             'materials'  => $materials,
             'edit'       => $edit,
+            'prefill'    => $prefill,
             'subnav'     => $this->subnav('conversions'),
         ]);
     }

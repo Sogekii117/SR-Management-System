@@ -8,7 +8,7 @@ $route = trim((string) ($_GET['r'] ?? 'dashboard'), '/');
 $section = explode('/', $route)[0];
 $businessName = Setting::get('business_name', config('app.business_name')) ?: 'SR Prints';
 
-$navItems = [
+$navItems = array_values(array_filter([
     ['label' => 'Overview',   'route' => 'dashboard', 'sections' => ['dashboard']],
     ['label' => 'Orders',     'route' => 'orders',    'sections' => ['orders', 'customers', 'products']],
     ['label' => 'Production', 'route' => 'production','sections' => ['production']],
@@ -16,7 +16,7 @@ $navItems = [
     ['label' => 'Money',      'route' => 'finance',   'sections' => ['finance', 'money_allocation', 'debts', 'ownership']],
     ['label' => 'Reports',    'route' => 'reports',   'sections' => ['reports']],
     ['label' => 'Settings',   'route' => 'settings',  'sections' => ['settings']],
-];
+], static fn (array $item): bool => Auth::can($item['route'])));
 
 $pageTitle = $pageTitle ?? 'Overview';
 ?>

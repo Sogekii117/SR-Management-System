@@ -97,6 +97,11 @@ try {
         $poId = (int) $pdo->lastInsertId();
         $itemId = PurchaseService::addItem($poId, $materialId, $pack, 2, 250, 1);
 
+        $lastPriceNow = static fn (): float => (float) $pdo->query(
+            'SELECT last_price FROM supplier_materials WHERE supplier_id = ' . $supplierId . ' AND material_id = ' . $materialId
+        )->fetchColumn();
+        $check($near($lastPriceNow(), 240), 'adding a draft purchase line does not change the supplier last price');
+
         $item = $pdo->query('SELECT * FROM purchase_order_items WHERE id = ' . $itemId)->fetch();
         $check($near((float) $item['unit_factor'], 500), 'the material-specific conversion is stored on the line');
         $check($near((float) $item['stock_quantity'], 1000), 'the ordered quantity is converted to the stock unit');
@@ -113,6 +118,7 @@ try {
             'a draft purchase order cannot be received');
         PurchaseService::place($poId);
         $check($pdo->query('SELECT status FROM purchase_orders WHERE id = ' . $poId)->fetchColumn() === 'ordered', 'a draft can be placed');
+        $check($near($lastPriceNow(), 250), 'placing the order refreshes the supplier last price');
 
         $receiptToken = bin2hex(random_bytes(16));
         PurchaseReceiptService::receive($poId, [$itemId => 1], today(), 'Partial', $receiptToken, 1);
@@ -125,6 +131,7 @@ try {
         // ---- editing outstanding quantities ---------------------------
         $expectReject(static fn () => PurchaseService::updateItem($itemId, 0.5, 250), 'the ordered quantity cannot drop below what was received');
         PurchaseService::updateItem($itemId, 3, 260);
+        $check($near($lastPriceNow(), 250), 'editing an outstanding line does not change the supplier last price');
         $item = $pdo->query('SELECT * FROM purchase_order_items WHERE id = ' . $itemId)->fetch();
         $check($near((float) $item['quantity_received'], 1), 'editing does not change received quantities');
         $check($near((float) $item['quantity_ordered'], 3) && $near((float) $item['line_total'], 780), 'the outstanding quantity and line total can be edited');
@@ -140,7 +147,9 @@ try {
             ->execute(['PO2-' . $marker, $supplierId, today()]);
         $po2 = (int) $pdo->lastInsertId();
         $item2 = PurchaseService::addItem($po2, $materialId, $pack, 2, 300, 1);
+        $check($near($lastPriceNow(), 250), 'a second draft line still does not change the supplier last price');
         PurchaseService::place($po2);
+        $check($near($lastPriceNow(), 300), 'placing the second order refreshes the supplier last price');
         PurchaseReceiptService::receive($po2, [$item2 => 1], today(), null, bin2hex(random_bytes(16)), 1);
         $stockAfterPartial = StockService::currentStock($materialId);
         PurchaseService::cancel($po2, 'No longer needed');
@@ -151,6 +160,14 @@ try {
         $check((int) $pdo->query('SELECT COUNT(*) FROM purchase_receipts WHERE purchase_order_id = ' . $po2)->fetchColumn() === 1, 'cancelling keeps receipt history');
         $expectReject(static fn () => PurchaseReceiptService::receive($po2, [$item2 => 1], today(), null, bin2hex(random_bytes(16)), 1),
             'a cancelled order cannot be received');
+
+        // ---- a cancelled draft never replaces the last known price ---
+        $pdo->prepare("INSERT INTO purchase_orders (po_number, supplier_id, order_date, status, created_by) VALUES (?, ?, ?, 'draft', 1)")
+            ->execute(['PO3-' . $marker, $supplierId, today()]);
+        $po3 = (int) $pdo->lastInsertId();
+        PurchaseService::addItem($po3, $materialId, $pack, 1, 400, 1);
+        PurchaseService::cancel($po3, 'Draft discarded');
+        $check($near($lastPriceNow(), 300), 'a cancelled draft does not replace the supplier last price');
 
         // ---- supplier payments: exactly one ledger row each ----------
         $accountId = (int) $pdo->query('SELECT id FROM financial_accounts ORDER BY id LIMIT 1')->fetchColumn();
@@ -166,6 +183,9 @@ try {
         $expectReject(static fn () => SupplierPaymentService::record($supplierId, $poId, $accountId, 200, today(), 'Cash', 'REF-1', null, $paymentToken, 1),
             'a duplicate payment submission is rejected');
         $check((int) $pdo->query('SELECT COUNT(*) FROM financial_transactions')->fetchColumn() === $txBefore + 1, 'the rejected duplicate created no second ledger row');
+        $expectReject(static fn () => SupplierPaymentService::record($supplierId, $poId, $accountId, 600, today(), 'Cash', 'REF-2', null, bin2hex(random_bytes(16)), 1),
+            'a payment linked to a purchase order cannot exceed its remaining payable');
+        $check((int) $pdo->query('SELECT COUNT(*) FROM financial_transactions')->fetchColumn() === $txBefore + 1, 'the rejected overpayment created no ledger row');
 
         $txId = (int) $pdo->query('SELECT financial_transaction_id FROM supplier_payments WHERE id = ' . $paymentId)->fetchColumn();
         SupplierPaymentService::void($paymentId, 'Wrong amount', 1);
@@ -186,6 +206,12 @@ try {
              WHERE po.supplier_id = ' . $supplierId
         )->fetchColumn();
         $check($near($receivedValue, 1 * 250 + 2 * 260 + 1 * 300), 'supplier purchase value comes from receipt snapshots, not current prices');
+
+        // ---- general overpayment is allowed and shows as a credit ----
+        SupplierPaymentService::record($supplierId, null, $accountId, $receivedValue + 100, today(), 'Cash', null, null, bin2hex(random_bytes(16)), 1);
+        $paidTotal = (float) $pdo->query('SELECT COALESCE(SUM(amount),0) FROM supplier_payments WHERE supplier_id = ' . $supplierId . ' AND is_void = 0')->fetchColumn();
+        $check($paidTotal > $receivedValue, 'a general supplier payment may exceed the received value');
+        $check(round($receivedValue - $paidTotal, 2) < 0, 'the resulting supplier balance is negative and is displayed as a credit');
 
         // ---- price tracking from placed orders ----------------------
         $lastPrice = (float) $pdo->query('SELECT last_price FROM supplier_materials WHERE supplier_id = ' . $supplierId . ' AND material_id = ' . $materialId)->fetchColumn();

@@ -121,9 +121,9 @@ class PurchaseService
             $itemId = (int) $pdo->lastInsertId();
 
             self::recalculate($purchaseOrderId);
-            if (!empty($order['supplier_id'])) {
-                self::touchSupplierMaterial((int) $order['supplier_id'], $materialId, $unitId, $unitCost);
-            }
+            // Supplier price suggestions are refreshed only when the order is
+            // placed. Draft lines (and cancelled drafts) must not replace the
+            // last known price.
             return $itemId;
         });
     }

@@ -160,7 +160,7 @@ if (!function_exists('money_subnav')) {
     /** Shared sub-navigation for the Money section. */
     function money_subnav(string $active): array
     {
-        return [
+        $items = [
             ['label' => 'Overview', 'route' => 'finance', 'active' => $active === 'overview'],
             ['label' => 'Accounts', 'route' => 'accounts', 'active' => $active === 'accounts'],
             ['label' => 'Transactions', 'route' => 'finance/transactions', 'active' => $active === 'transactions'],
@@ -169,5 +169,9 @@ if (!function_exists('money_subnav')) {
             ['label' => 'Debts', 'route' => 'debts', 'active' => $active === 'debts'],
             ['label' => 'Ownership', 'route' => 'ownership', 'active' => $active === 'ownership'],
         ];
+        return array_values(array_filter(
+            $items,
+            static fn (array $item): bool => \App\Core\Auth::can($item['route'])
+        ));
     }
 }

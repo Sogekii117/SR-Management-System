@@ -28,6 +28,23 @@ foreach ($records as $record) {
         break;
     }
 }
+$exclusionReason = null;
+if ($tx['is_void']) {
+    $exclusionReason = 'This transaction was voided, so its allocations were reversed and it cannot be allocated again.';
+} elseif (!$eligible) {
+    $exclusionReason = match ($tx['transaction_type']) {
+        'transfer_in', 'transfer_out' => 'Transfers only move money between your accounts. They are not income, so they are not allocated.',
+        'owner_contribution' => 'Owner contributions are capital put into the business, not sales income, so they are not allocated.',
+        'owner_withdrawal', 'profit_distribution' => 'Owner withdrawals and profit distributions are not incoming business income, so they are not allocated.',
+        'expense', 'supplier_payment', 'debt_payment' => 'This is money going out, not coming in, so it is not allocated.',
+        default => 'Only customer payments and other business income are allocated.',
+    };
+} elseif (!$hasAuto) {
+    $exclusionReason = $activeRuleCount > 0
+        ? 'No active rule produced an allocation. Targets may already be met, or the reserve may cover the whole amount.'
+        : 'No active allocation rules are configured yet.';
+}
+$reserve = AllocationService::reserveFor((float) $tx['amount']);
 ?>
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <a href="<?= url('allocation') ?>" class="small">← Money allocation</a>
@@ -56,7 +73,8 @@ foreach ($records as $record) {
                     <dt class="col-sm-4">Status</dt>
                     <dd class="col-sm-8">
                         <?php if ($tx['is_void']): ?>
-                            <span class="badge bg-danger">Void</span> <span class="text-muted"><?= e($tx['void_reason'] ?? '') ?></span>
+                            <span class="badge bg-danger">Void</span> <span class="text-muted"><?= e($tx['void_reason'] ?? 'No reason recorded') ?></span>
+                            <?php if (!empty($tx['voided_by_name'])): ?><div class="text-muted">by <?= e($tx['voided_by_name']) ?></div><?php endif; ?>
                         <?php else: ?>
                             <span class="badge bg-success">Posted</span>
                         <?php endif; ?>
@@ -79,6 +97,19 @@ foreach ($records as $record) {
         </div>
     </div>
 </div>
+
+<?php if ($exclusionReason): ?>
+    <div class="alert alert-light border small">
+        <strong>Why this is not allocated:</strong> <?= e($exclusionReason) ?>
+    </div>
+<?php endif; ?>
+
+<?php if ($eligible && !$tx['is_void']): ?>
+    <div class="alert alert-light border small d-flex flex-wrap justify-content-between gap-2">
+        <span>Allocation base: <?= money($tx['amount']) ?> − reserve <?= money($reserve) ?> = <strong><?= money(max(0, (float) $tx['amount'] - $reserve)) ?></strong></span>
+        <span>The reserve stays in the account but is not designated to a fund.</span>
+    </div>
+<?php endif; ?>
 
 <div class="card">
     <div class="card-header">How this receipt was distributed</div>

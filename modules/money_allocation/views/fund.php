@@ -107,6 +107,7 @@ $statusClass = static fn (string $status): string => match ($status) {
             <div class="card-body">
                 <form method="post" action="<?= url('allocation/spend-store') ?>">
                     <?= Csrf::field() ?>
+                    <input type="hidden" name="submission_token" value="<?= e(bin2hex(random_bytes(16))) ?>">
                     <input type="hidden" name="allocation_category_id" value="<?= (int) $category['id'] ?>">
                     <div class="mb-2">
                         <label class="form-label">Amount</label>

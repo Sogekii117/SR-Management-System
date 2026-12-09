@@ -2,9 +2,11 @@
 use App\Core\Csrf;
 
 $isEdit = !empty($edit['id']);
-$selectedMaterial = (string) ($edit['material_id'] ?? '');
-$selectedFrom = (string) ($edit['from_unit_id'] ?? '');
-$selectedTo = (string) ($edit['to_unit_id'] ?? '');
+$prefill = $prefill ?? [];
+$pick = static fn (string $key): string => (string) ($edit[$key] ?? (($prefill[$key] ?? 0) ?: ''));
+$selectedMaterial = $pick('material_id');
+$selectedFrom = $pick('from_unit_id');
+$selectedTo = $pick('to_unit_id');
 ?>
 <div class="row g-3">
     <div class="col-lg-7">
@@ -55,6 +57,11 @@ $selectedTo = (string) ($edit['to_unit_id'] ?? '');
         <div class="card">
             <div class="card-header"><?= $isEdit ? 'Edit conversion' : 'Add a conversion' ?></div>
             <div class="card-body">
+                <?php if (!$isEdit && $selectedMaterial !== ''): ?>
+                    <div class="alert alert-info py-2 small">
+                        Pre-filled from a recipe that needs this conversion. Check the units, then enter how many of the “to” unit one “from” unit equals.
+                    </div>
+                <?php endif; ?>
                 <form method="post" action="<?= url('settings/conversions-store') ?>" id="conversion-form">
                     <?= Csrf::field() ?>
                     <?php if ($isEdit): ?><input type="hidden" name="id" value="<?= (int) $edit['id'] ?>"><?php endif; ?>

@@ -14,7 +14,29 @@ $quoteWarnings = static function (array $quote): string {
     }
     return '<div class="small text-danger mt-1">' . e(implode(' ', $quote['warnings'])) . '</div>';
 };
+$hasSizes = !empty($variants);
+$hasDefaultRecipe = (bool) $productRecipe;
 ?>
+<?php if (!$hasSizes || !$hasDefaultRecipe): ?>
+    <div class="card mb-3 border-success-subtle">
+        <div class="card-header">Set up this product</div>
+        <div class="card-body">
+            <ol class="small mb-2 ps-3">
+                <li class="mb-1">
+                    <strong>Add sizes / variants</strong> if this product comes in different sizes.
+                    <?php if ($hasSizes): ?><span class="badge bg-success">Done</span><?php else: ?>Use the “Add a size / variant” form on this page.<?php endif; ?>
+                </li>
+                <li class="mb-1">
+                    <strong>Set up the default recipe</strong>: the materials used for one finished item.
+                    <?php if ($hasDefaultRecipe): ?><span class="badge bg-success">Done</span>
+                    <?php else: ?><a href="<?= url('products/recipe', ['product_id' => $product['id']]) ?>">Create default recipe</a><?php endif; ?>
+                </li>
+                <li><strong>Add a size-specific recipe only when needed</strong> · when one size uses different materials than the default.</li>
+            </ol>
+            <div class="form-text">Advanced pricing is under “Edit”; optional production costs are further down this page.</div>
+        </div>
+    </div>
+<?php endif; ?>
 <div class="row g-3">
     <div class="col-lg-4">
         <div class="card mb-3">
@@ -112,7 +134,7 @@ $quoteWarnings = static function (array $quote): string {
             <div class="card-header">Sizes / variants</div>
             <div class="table-responsive">
                 <table class="table align-middle mb-0">
-                    <thead><tr><th>Variant</th><th>Dimensions</th><th class="text-end">Price</th><th class="text-end">Est. cost</th><th>Margin</th><th class="text-end">Recipe</th><th>Status</th><th></th></tr></thead>
+                    <thead><tr><th>Variant</th><th>Dimensions</th><th class="text-end">Price</th><th class="text-end">Est. cost</th><th>Margin</th><th class="text-end">Materials</th><th>Status</th><th></th></tr></thead>
                     <tbody>
                     <?php if (empty($variants)): ?>
                         <tr><td colspan="8" class="text-center text-muted py-3">No variants. This product uses its default recipe and price.</td></tr>
@@ -132,7 +154,15 @@ $quoteWarnings = static function (array $quote): string {
                             <td class="text-end amount"><?= money($variantQuote['calculated_price']) ?></td>
                             <td class="text-end amount"><?= money($variantQuote['cost']) ?></td>
                             <td><?= $marginBadge($variantQuote['margin']) ?></td>
-                            <td class="text-end"><?= (int) $variant['recipe_item_count'] ?></td>
+                            <td class="text-end">
+                                <?php if ((int) $variant['recipe_item_count'] > 0): ?>
+                                    <span class="badge bg-light text-dark border"><?= (int) $variant['recipe_item_count'] ?> item(s)</span>
+                                <?php elseif ($hasDefaultRecipe): ?>
+                                    <span class="small text-muted">Uses default recipe</span>
+                                <?php else: ?>
+                                    <span class="small text-muted">No recipe</span>
+                                <?php endif; ?>
+                            </td>
                             <td><span class="badge bg-<?= $variant['is_active'] ? 'success' : 'secondary' ?>"><?= $variant['is_active'] ? 'Active' : 'Inactive' ?></span></td>
                             <td class="text-end text-nowrap">
                                 <a href="<?= url('products/recipe', ['product_id' => $product['id'], 'variant_id' => $variant['id']]) ?>" class="btn btn-sm btn-outline-primary">Materials</a>
@@ -151,23 +181,28 @@ $quoteWarnings = static function (array $quote): string {
         </div>
 
         <div class="card mb-3">
-            <div class="card-header">Default required materials</div>
+            <div class="card-header">Default recipe</div>
             <div class="card-body">
                 <?php if ($productRecipe): ?>
-                    <p class="mb-2">This product has a default recipe with <strong><?= (int) $productRecipe['item_count'] ?></strong> material(s). It is used when no variant-specific recipe exists.</p>
+                    <p class="mb-2">This product has a default recipe with <strong><?= (int) $productRecipe['item_count'] ?></strong> material(s): the materials used for one finished item. Sizes without their own recipe use this one.</p>
                     <a href="<?= url('products/recipe', ['product_id' => $product['id']]) ?>" class="btn btn-sm btn-outline-primary">Edit default recipe</a>
                 <?php else: ?>
-                    <p class="text-muted small mb-2">No default recipe yet. Materials are only calculated when a product or variant has a recipe.</p>
+                    <p class="text-muted small mb-2">No default recipe yet. Materials are only calculated when a product or size has a recipe.</p>
                     <a href="<?= url('products/recipe', ['product_id' => $product['id']]) ?>" class="btn btn-sm btn-outline-primary">Create default recipe</a>
                 <?php endif; ?>
                 <div class="form-text mt-3">
-                    Recipes define how much raw material each unit of this product uses. Changing a recipe does not change existing orders.
+                    Recipes define how much raw material each finished item uses. Changing a recipe does not change existing orders.
+                    Add a size-specific recipe only when a size uses different materials.
                 </div>
             </div>
         </div>
 
         <div class="card">
-            <div class="card-header">Production cost components</div>
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span>Production cost components <span class="text-muted fw-normal small">· advanced, optional</span></span>
+                <a class="small" data-bs-toggle="collapse" href="#production-costs" role="button" aria-expanded="<?= empty($costItems) ? 'false' : 'true' ?>">Show / hide</a>
+            </div>
+            <div class="collapse<?= empty($costItems) ? '' : ' show' ?>" id="production-costs">
             <div class="table-responsive">
                 <table class="table align-middle mb-0">
                     <thead><tr><th>Name</th><th>Applies to</th><th>Type</th><th class="text-end">Amount</th><th>Status</th><th></th></tr></thead>
@@ -228,6 +263,7 @@ $quoteWarnings = static function (array $quote): string {
                     </div>
                     <div class="col-md-1"><button class="btn btn-sm btn-primary w-100">Add</button></div>
                 </form>
+            </div>
             </div>
         </div>
     </div>

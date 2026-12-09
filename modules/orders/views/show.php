@@ -11,6 +11,10 @@ $reasonRequired = static fn (string $target): bool => $target === 'cancelled'
 ?>
 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
     <div class="d-flex gap-2 align-items-center flex-wrap">
+        <span class="me-1">
+            <strong><?= e($order['order_number']) ?></strong>
+            <?php if (!empty($order['order_name'])): ?><span class="text-muted">· <?= e($order['order_name']) ?></span><?php endif; ?>
+        </span>
         <span class="badge bg-<?= badge_class($order['status']) ?>"><?= e(status_label($order['status'])) ?></span>
         <span class="badge bg-<?= badge_class($ps) ?>">Payment: <?= e(status_label($ps)) ?></span>
         <?php if ($overdue): ?><span class="badge bg-danger">Overdue</span><?php endif; ?>

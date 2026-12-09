@@ -7,8 +7,7 @@ use App\Core\Auth;
 use App\Core\Controller;
 use App\Core\Database;
 use App\Core\Flash;
-use App\Core\Validator;
-use App\Services\FinanceService;
+use App\Services\DebtService;
 
 class DebtController extends Controller
 {
@@ -17,8 +16,12 @@ class DebtController extends Controller
         $pdo = Database::connection();
         $debts = $pdo->query(
             "SELECT d.*,
-                    (SELECT COUNT(*) FROM debt_payments dp WHERE dp.debt_id = d.id) AS payment_count,
-                    (SELECT COALESCE(SUM(amount),0) FROM debt_payments dp WHERE dp.debt_id = d.id) AS paid_total
+                    (SELECT COUNT(*) FROM debt_payments dp
+                      LEFT JOIN financial_transactions ft ON ft.id = dp.financial_transaction_id
+                      WHERE dp.debt_id = d.id AND COALESCE(ft.is_void, 0) = 0) AS payment_count,
+                    (SELECT COALESCE(SUM(dp.amount),0) FROM debt_payments dp
+                      LEFT JOIN financial_transactions ft ON ft.id = dp.financial_transaction_id
+                      WHERE dp.debt_id = d.id AND COALESCE(ft.is_void, 0) = 0) AS paid_total
              FROM debts d ORDER BY d.id DESC LIMIT 500"
         )->fetchAll();
 
@@ -49,36 +52,12 @@ class DebtController extends Controller
 
     public function store(): void
     {
-        $validator = (new Validator($_POST))
-            ->required('creditor_name', 'Creditor')
-            ->required('original_amount', 'Original amount')
-            ->numeric('original_amount', 'Original amount')
-            ->minValue('original_amount', 0.01, 'Original amount')
-            ->required('debt_date', 'Debt date')
-            ->date('debt_date', 'Debt date')
-            ->date('due_date', 'Due date');
-
-        if ($validator->fails()) {
-            Flash::set('danger', implode(' ', $validator->errors()));
+        try {
+            $id = DebtService::create($_POST);
+        } catch (\InvalidArgumentException $e) {
+            Flash::set('danger', $e->getMessage());
             $this->redirect('debts/create');
         }
-
-        $amount = (float) $this->post('original_amount');
-        $pdo = Database::connection();
-        $pdo->prepare(
-            'INSERT INTO debts (creditor_name, original_amount, outstanding_balance, debt_date, due_date, status, purchase_order_id, notes)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-        )->execute([
-            $this->input('creditor_name'),
-            $amount,
-            $amount,
-            $this->input('debt_date'),
-            $this->input('due_date') ?: null,
-            'active',
-            (int) ($_POST['purchase_order_id'] ?? 0) ?: null,
-            $this->input('notes') ?: null,
-        ]);
-        $id = (int) $pdo->lastInsertId();
 
         ActivityLog::record('debt_created', 'debt', $id, $this->input('creditor_name'));
         Flash::set('success', 'Debt recorded.');
@@ -88,7 +67,11 @@ class DebtController extends Controller
     public function show(): void
     {
         $pdo = Database::connection();
-        $stmt = $pdo->prepare('SELECT * FROM debts WHERE id = ?');
+        $stmt = $pdo->prepare(
+            'SELECT d.*, po.po_number FROM debts d
+             LEFT JOIN purchase_orders po ON po.id = d.purchase_order_id
+             WHERE d.id = ?'
+        );
         $stmt->execute([(int) $this->query('id')]);
         $debt = $stmt->fetch();
         if (!$debt) {
@@ -97,8 +80,12 @@ class DebtController extends Controller
         }
 
         $paymentsStmt = $pdo->prepare(
-            'SELECT dp.*, fa.name AS account_name FROM debt_payments dp
+            'SELECT dp.*, fa.name AS account_name, ft.is_void AS tx_void, ft.void_reason, ft.voided_at,
+                    vu.name AS voided_by_name
+             FROM debt_payments dp
              LEFT JOIN financial_accounts fa ON fa.id = dp.account_id
+             LEFT JOIN financial_transactions ft ON ft.id = dp.financial_transaction_id
+             LEFT JOIN users vu ON vu.id = ft.voided_by
              WHERE dp.debt_id = ? ORDER BY dp.id DESC'
         );
         $paymentsStmt->execute([$debt['id']]);
@@ -108,6 +95,7 @@ class DebtController extends Controller
             'debt'      => $debt,
             'payments'  => $paymentsStmt->fetchAll(),
             'accounts'  => $pdo->query('SELECT id, name FROM financial_accounts WHERE is_active = 1 ORDER BY name')->fetchAll(),
+            'canVoid'   => Auth::can('debts/payment-void'),
             'subnav'    => money_subnav('debts'),
         ]);
     }
@@ -115,73 +103,57 @@ class DebtController extends Controller
     public function addPayment(): void
     {
         $debtId = (int) $this->post('debt_id');
-        $pdo = Database::connection();
-        $stmt = $pdo->prepare('SELECT * FROM debts WHERE id = ?');
-        $stmt->execute([$debtId]);
-        $debt = $stmt->fetch();
-        if (!$debt) {
-            Flash::set('danger', 'Debt not found.');
-            $this->redirect('debts');
-        }
-        if (in_array($debt['status'], ['paid', 'cancelled'], true)) {
-            Flash::set('danger', 'This debt is closed.');
-            $this->redirect('debts/view', ['id' => $debtId]);
-        }
-
         $amount = (float) ($_POST['amount'] ?? 0);
         $accountId = (int) ($_POST['account_id'] ?? 0);
         $paidAt = $this->input('paid_at') ?: today();
+        $notes = $this->input('notes') ?: null;
+        $token = trim((string) $this->post('submission_token', '')) ?: null;
 
-        if ($amount <= 0) {
-            Flash::set('danger', 'Enter a payment amount greater than zero.');
+        try {
+            DebtService::addPayment($debtId, $amount, $accountId, $paidAt, $notes, Auth::id(), $token);
+        } catch (\InvalidArgumentException $e) {
+            Flash::set('danger', $e->getMessage());
             $this->redirect('debts/view', ['id' => $debtId]);
+        } catch (\PDOException $e) {
+            if ($this->duplicateSubmission($e)) {
+                Flash::set('warning', 'This payment was already submitted. Nothing was recorded twice.');
+                $this->redirect('debts/view', ['id' => $debtId]);
+            }
+            throw $e;
         }
-        if ($amount > (float) $debt['outstanding_balance'] + 0.005) {
-            Flash::set('danger', 'Payment cannot exceed the outstanding balance.');
-            $this->redirect('debts/view', ['id' => $debtId]);
-        }
-        if ($accountId <= 0) {
-            Flash::set('danger', 'Choose the account the payment came from.');
-            $this->redirect('debts/view', ['id' => $debtId]);
-        }
-
-        Database::transaction(function () use ($debt, $amount, $accountId, $paidAt) {
-            $pdo = Database::connection();
-            $pdo->prepare(
-                'INSERT INTO debt_payments (debt_id, amount, account_id, paid_at, notes, created_by)
-                 VALUES (?, ?, ?, ?, ?, ?)'
-            )->execute([$debt['id'], $amount, $accountId, $paidAt, $this->input('notes') ?: null, Auth::id()]);
-            $paymentId = (int) $pdo->lastInsertId();
-
-            $txId = FinanceService::record(
-                $accountId, 'debt_payment', $amount, $paidAt,
-                'debt_payment', $paymentId, 'Debt payment to ' . $debt['creditor_name'], Auth::id()
-            );
-            $pdo->prepare('UPDATE debt_payments SET financial_transaction_id = ? WHERE id = ?')->execute([$txId, $paymentId]);
-
-            $newBalance = round((float) $debt['outstanding_balance'] - $amount, 2);
-            $status = $newBalance <= 0 ? 'paid' : $debt['status'];
-            $pdo->prepare('UPDATE debts SET outstanding_balance = ?, status = ? WHERE id = ?')
-                ->execute([$newBalance, $status, $debt['id']]);
-        });
 
         ActivityLog::record('debt_payment', 'debt', $debtId, money($amount));
         Flash::set('success', 'Debt payment recorded as an expense.');
         $this->redirect('debts/view', ['id' => $debtId]);
     }
 
+    public function voidPayment(): void
+    {
+        $paymentId = (int) $this->post('id');
+        try {
+            $debtId = DebtService::voidPayment($paymentId, $this->input('void_reason'), Auth::id());
+        } catch (\InvalidArgumentException $e) {
+            Flash::set('danger', $e->getMessage());
+            $this->redirect('debts');
+        }
+
+        ActivityLog::record('debt_payment_void', 'debt', $debtId, 'Payment #' . $paymentId);
+        Flash::set('success', 'Payment voided. The ledger entry was kept and the debt balance was restored.');
+        $this->redirect('debts/view', ['id' => $debtId]);
+    }
+
     public function cancel(): void
     {
         $id = (int) $this->post('id');
-        $pdo = Database::connection();
-        $stmt = $pdo->prepare('SELECT * FROM debts WHERE id = ?');
-        $stmt->execute([$id]);
-        $debt = $stmt->fetch();
-        if ($debt && $debt['status'] !== 'cancelled') {
-            $pdo->prepare("UPDATE debts SET status = 'cancelled' WHERE id = ?")->execute([$id]);
+        if (DebtService::cancel($id)) {
             ActivityLog::record('debt_cancelled', 'debt', $id);
             Flash::set('success', 'Debt cancelled. Records are kept for history.');
         }
         $this->redirect('debts');
+    }
+
+    private function duplicateSubmission(\PDOException $e): bool
+    {
+        return $e->getCode() === '23000' && (int) ($e->errorInfo[1] ?? 0) === 1062;
     }
 }

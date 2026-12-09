@@ -6,7 +6,7 @@ use App\Services\FinanceService;
         <div class="stat-card"><div class="stat-label">Total money</div><div class="stat-value"><?= money($total) ?></div><div class="stat-hint">Across all accounts</div></div>
     </div>
     <div class="col-6 col-lg-3">
-        <div class="stat-card"><div class="stat-label">Allocated funds</div><div class="stat-value"><?= money($allocated) ?></div><div class="stat-hint">Unallocated: <?= money($unallocated) ?></div></div>
+        <div class="stat-card"><div class="stat-label">Designated to funds</div><div class="stat-value"><?= money($allocated) ?></div><div class="stat-hint">Not extra cash · unallocated: <?= money($unallocated) ?></div></div>
     </div>
     <div class="col-6 col-lg-3">
         <div class="stat-card"><div class="stat-label">Debt outstanding</div><div class="stat-value"><?= money($debtOutstanding) ?></div></div>
@@ -29,7 +29,7 @@ use App\Services\FinanceService;
                     <tbody>
                     <?php foreach ($accounts as $account): ?>
                         <tr>
-                            <td class="fw-semibold"><?= e($account['name']) ?></td>
+                            <td class="fw-semibold"><a href="<?= url('finance/transactions', ['account_id' => $account['id']]) ?>"><?= e($account['name']) ?></a></td>
                             <td class="text-muted"><?= e(status_label($account['type'])) ?></td>
                             <td class="text-end amount"><?= money($account['balance']) ?></td>
                         </tr>

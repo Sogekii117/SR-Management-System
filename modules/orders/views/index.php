@@ -38,7 +38,7 @@ $isOverdue = static function (array $order): bool {
     <div class="row g-2 align-items-end">
         <div class="col-sm-4 col-md-3">
             <label class="form-label mb-1 small">Search</label>
-            <input type="text" name="q" value="<?= e($search) ?>" class="form-control form-control-sm" placeholder="Order number or customer">
+            <input type="text" name="q" value="<?= e($search) ?>" class="form-control form-control-sm" placeholder="Order number, name or customer">
         </div>
         <div class="col-sm-4 col-md-2">
             <label class="form-label mb-1 small">Order status</label>
@@ -104,6 +104,7 @@ $isOverdue = static function (array $order): bool {
                 <tr class="<?= $order['status'] === 'cancelled' ? 'text-muted' : '' ?>">
                     <td class="fw-semibold">
                         <a href="<?= url('orders/view', ['id' => $order['id']]) ?>"><?= e($order['order_number']) ?></a>
+                        <?php if (!empty($order['order_name'])): ?><div class="small text-muted fw-normal"><?= e($order['order_name']) ?></div><?php endif; ?>
                         <?php if ($overdue): ?><span class="badge bg-danger ms-1">Overdue</span><?php endif; ?>
                     </td>
                     <td><?= e($order['customer_name'] ?? 'Walk-in') ?></td>

@@ -37,6 +37,11 @@ class OrderService
         if (empty($items)) {
             throw new \InvalidArgumentException('An order needs at least one product.');
         }
+        $orderName = trim((string) ($order['order_name'] ?? ''));
+        if (mb_strlen($orderName) > 150) {
+            throw new \InvalidArgumentException('Order name must be at most 150 characters.');
+        }
+        $order['order_name'] = $orderName !== '' ? $orderName : null;
 
         return Database::transaction(function () use ($order, $items, $initialPayment, $accountId, $userId, $paymentMethod, $newCustomer) {
             $pdo = Database::connection();
@@ -92,11 +97,12 @@ class OrderService
 
             $pdo->prepare(
                 'INSERT INTO orders
-                    (order_number, customer_id, sales_channel_id, order_date, due_date, status,
+                    (order_number, order_name, customer_id, sales_channel_id, order_date, due_date, status,
                      notes, subtotal, discount, total_amount, amount_paid, created_by)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)'
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)'
             )->execute([
                 $orderNumber,
+                $order['order_name'] ?? null,
                 $order['customer_id'] ?: null,
                 $order['sales_channel_id'] ?: null,
                 $order['order_date'],
@@ -176,6 +182,33 @@ class OrderService
             }
 
             return $orderId;
+        });
+    }
+
+    /** Update the order header fields (not its items) and refresh totals. */
+    public static function updateDetails(int $orderId, array $data): void
+    {
+        $orderName = trim((string) ($data['order_name'] ?? ''));
+        if (mb_strlen($orderName) > 150) {
+            throw new \InvalidArgumentException('Order name must be at most 150 characters.');
+        }
+        $data['order_name'] = $orderName;
+
+        Database::transaction(function () use ($orderId, $data) {
+            Database::connection()->prepare(
+                'UPDATE orders SET customer_id = ?, sales_channel_id = ?, order_name = ?, order_date = ?,
+                    due_date = ?, notes = ?, discount = ? WHERE id = ?'
+            )->execute([
+                (int) ($data['customer_id'] ?? 0) ?: null,
+                (int) ($data['sales_channel_id'] ?? 0) ?: null,
+                ($data['order_name'] ?? '') !== '' ? $data['order_name'] : null,
+                $data['order_date'],
+                ($data['due_date'] ?? '') ?: null,
+                ($data['notes'] ?? '') ?: null,
+                max(0.0, (float) ($data['discount'] ?? 0)),
+                $orderId,
+            ]);
+            self::recalculate($orderId);
         });
     }
 

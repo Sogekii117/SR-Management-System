@@ -7,9 +7,10 @@ allocation, debts, business ownership, and reports.
 
 This is an internal business tool — **not** an online store or public ordering site.
 
-This repository contains the **Phase 0 functional backbone**: a working application with a
-real MySQL database and working pages for every module. Later phases will refine the
-workflows, automation and user experience.
+The repository is the working application: every module (orders, production, materials,
+purchasing, money, allocation, debts, ownership, reports and settings) runs against a real
+MySQL database. Access is role-based (`owner`, `admin`, `staff`) and enforced on the server
+for every route.
 
 ---
 
@@ -38,9 +39,9 @@ srprints/
 ├── .htaccess                  # Blocks direct access to internal folders (Apache)
 │
 ├── app/
-│   ├── config/                # config.php, database.php, routes.php
+│   ├── config/                # config.php, database.php, routes.php, permissions.php
 │   ├── core/                  # Config, Database, Router, Controller, View, Session,
-│   │                          # Auth, Csrf, Flash, Validator, ActivityLog, Uploader
+│   │                          # Auth, Permission, Csrf, Flash, Validator, ActivityLog, Uploader
 │   ├── helpers/functions.php   # e(), url(), money(), qty(), sub-navigation, etc.
 │   ├── models/                # BaseModel + entity models (Customer, Product, ...)
 │   ├── services/              # OrderService, FinanceService, StockService, NumberGenerator
@@ -167,6 +168,21 @@ srprints/
    table. Existing purchase orders, receipts, stock movements and money transactions are
    preserved.
 
+   Then apply the Phase 6 finance reliability migration:
+   ```bat
+   C:\xampp\mysql\bin\mysql.exe -u root < C:\xampp\htdocs\srprints\database\migrations\010_phase6_finance_reliability.sql
+   ```
+   It adds void audit fields and duplicate-submission tokens to financial transactions,
+   transfer headers and allocation records. Existing money and allocation history is
+   preserved unchanged.
+
+   Then apply the optional order name migration:
+   ```bat
+   C:\xampp\mysql\bin\mysql.exe -u root < C:\xampp\htdocs\srprints\database\migrations\011_order_name.sql
+   ```
+   It adds a nullable order name used for display and search. Existing orders keep their
+   generated order number and continue to work without a name.
+
 4. **Check database credentials.** Defaults in `app/config/database.php` match a stock
    XAMPP install (`root`, empty password, `127.0.0.1:3306`). Override with environment
    variables `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS` rather than editing
@@ -236,7 +252,49 @@ then open `http://127.0.0.1:8123/index.php`. (The built-in server does not proce
 
 ---
 
-## What works in Phase 0
+## Roles and permissions
+
+Authorization is enforced centrally in `App\Core\Permission` and checked by the router
+before a controller runs. The UI hides links a role cannot use, but that is only a
+convenience: a direct request to a forbidden route returns **403** regardless of the UI.
+
+Roles are hierarchical: **owner > admin > staff**.
+
+| Area | staff | admin | owner |
+|------|-------|-------|-------|
+| Dashboard, reports, customer/product/order/production/purchase/material views | yes | yes | yes |
+| Orders: create, edit, status, cancel, items, reservations | yes | yes | yes |
+| Production: status, notes, instructions, material issue/reconcile | yes | yes | yes |
+| Purchasing: create, edit lines, place, receive, cancel, history, replenishment | yes | yes | yes |
+| Customers archive, product catalog/pricing, material master data, supplier records | no | yes | yes |
+| Money: record income/expense, transfer, void, order/supplier/debt payments | no | yes | yes |
+| Stock adjustments and reconciliation reversals | no | yes | yes |
+| Accounts, allocation rules and fund spending | no | yes | yes |
+| Ownership records (view and write) | no | no | yes |
+| Settings: business info, users, categories/units, conversions, activity log | no | no | yes |
+
+Every route's exact minimum role is listed in `app/config/permissions.php`. The
+authorization test asserts that every protected route has an entry and that staff cannot
+reach money-changing, stock-adjustment, ownership or settings actions.
+
+---
+
+## Debug mode
+
+`app/config/config.php` sets `debug` to **off by default**. To enable detailed errors
+locally, set the environment variable before starting the server:
+
+```bat
+set APP_DEBUG=1
+C:\xampp\php\php.exe -S 127.0.0.1:8123 -t C:\xampp\htdocs\srprints
+```
+
+Even when debug is on, exceptions are written to `storage/logs/php-error.log`; normal
+responses never include stack traces or credentials when debug is off.
+
+---
+
+## Feature summary
 
 - **Auth:** login, logout, first-run owner setup, session regeneration, protected routes,
   CSRF on every POST, activity logging.
@@ -480,8 +538,12 @@ Replenishment**.
 - **Supplier payments:** an optional supplier/purchase-order payable separate from
   purchasing. Each payment creates exactly one `supplier_payment` money-ledger row (with
   account, date, method and reference), supports partial payments, is duplicate-protected,
-  and is voided (never deleted) together with its ledger row. Receiving stock never creates
-  money and supplier payments never trigger money allocation.
+  and is voided (never deleted) together with its ledger row. A payment linked to a
+  purchase order is validated on the server against that order's remaining payable
+  (received value from receipt snapshots minus non-void payments), so it cannot overpay the
+  order. General supplier payments remain supported; if they exceed the received value the
+  supplier balance is shown as a **credit**. Receiving stock never creates money and
+  supplier payments never trigger money allocation.
 
 ---
 
@@ -556,8 +618,11 @@ material issue and reconciliation actions; full inventory automation is deferred
 - All routes except the auth entry points require a logged-in user.
 - Credentials come from config/environment, never hardcoded.
 - `storage/uploads` is only written through `Uploader` (extension + real-MIME + size checks).
-- Errors are logged to `storage/logs/php-error.log`; debug detail is controlled by
-  `app/config/config.php → debug` (set to `false` in production).
+- Errors are logged to `storage/logs/php-error.log`; debug detail is off by default in
+  `app/config/config.php` and can be enabled locally with `APP_DEBUG=1`. Detailed errors
+  are always written to the log, never exposed in normal responses.
+- Role-based authorization is enforced server-side for every route (`App\Core\Permission`);
+  see the permission matrix above.
 
 ---
 
@@ -620,9 +685,15 @@ material issue and reconciliation actions; full inventory automation is deferred
   quantity edits that cannot drop below received, removing received lines rejection,
   cancellation that keeps received stock and receipts, cancelled-order receiving rejection,
   exactly one ledger row per supplier payment, no allocation from supplier payments,
-  duplicate payment rejection, payment voiding, general supplier payments, and received
-  value from receipt snapshots. 38 checks pass. The test runs in a transaction that is
-  rolled back.
+  duplicate payment rejection, linked-purchase-order overpayment rejection, payment
+  voiding, general supplier payments (including overpayment shown as a credit), draft and
+  cancelled-draft lines not changing the supplier last price, and received value from
+  receipt snapshots. 48 checks pass. The test runs in a transaction that is rolled back.
+- Authorization: `tests/authorization_test.php` verifies that every protected route has an
+  explicit permission entry, that staff keeps ordinary order/production/purchasing work but
+  cannot reach money-changing, stock-adjustment, ownership or settings actions, that admin
+  is denied owner-only records, that owner may access every route, and that missing or
+  unknown roles are denied. 43 checks pass and no database writes are made.
 
 ---
 
@@ -646,8 +717,6 @@ material issue and reconciliation actions; full inventory automation is deferred
   or reconcile through the Production module instead.
 - Voiding a transaction created by another record (payment, debt, owner) must be done from
   that record; the Money screen blocks it to avoid inconsistent history.
-- Role-based permissions are not enforced per action yet; every authenticated user can use
-  the modules (the app has no per-role middleware).
 
 ---
 

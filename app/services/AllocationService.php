@@ -49,92 +49,95 @@ class AllocationService
      */
     public static function processForTransaction(int $transactionId, ?int $userId = null): array
     {
-        $pdo = Database::connection();
-        $empty = ['processed' => false, 'base' => 0.0, 'allocated' => 0.0, 'remaining' => 0.0];
+        return Database::transaction(function () use ($transactionId, $userId): array {
+            $pdo = Database::connection();
+            $empty = ['processed' => false, 'base' => 0.0, 'allocated' => 0.0, 'remaining' => 0.0];
 
-        $txStmt = $pdo->prepare(
-            'SELECT id, amount, transaction_date, transaction_type, is_void
-             FROM financial_transactions WHERE id = ?'
-        );
-        $txStmt->execute([$transactionId]);
-        $tx = $txStmt->fetch();
-        if (!$tx || (int) $tx['is_void'] === 1 || !self::isEligible($tx['transaction_type'])) {
-            return $empty;
-        }
-
-        $existing = $pdo->prepare(
-            "SELECT COUNT(*) FROM allocation_records
-             WHERE financial_transaction_id = ? AND record_type = 'auto'"
-        );
-        $existing->execute([$transactionId]);
-        if ((int) $existing->fetchColumn() > 0) {
-            return $empty;
-        }
-
-        $amount = round((float) $tx['amount'], 2);
-        $date = (string) $tx['transaction_date'];
-        $base = max(0.0, round($amount - self::reserveFor($amount), 2));
-        $remaining = $base;
-        $allocated = 0.0;
-
-        $rules = $pdo->query(
-            'SELECT r.* FROM allocation_rules r
-             JOIN allocation_categories ac ON ac.id = r.allocation_category_id
-             WHERE r.is_active = 1 AND ac.is_active = 1
-             ORDER BY r.priority ASC, r.id ASC'
-        )->fetchAll();
-
-        $insert = $pdo->prepare(
-            'INSERT INTO allocation_records
-                (allocation_category_id, amount, direction, record_type, status, financial_transaction_id,
-                 allocation_rule_id, allocation_date, notes, created_by)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        );
-
-        foreach ($rules as $rule) {
-            $categoryId = (int) $rule['allocation_category_id'];
-            $method = (string) $rule['method'];
-
-            $requested = match ($method) {
-                'percentage' => $base * ((float) $rule['value_amount'] / 100),
-                'fixed'      => (float) $rule['value_amount'],
-                'target'     => max(0.0, (float) ($rule['target_balance'] ?? 0) - self::fundBalance($categoryId)),
-                default      => 0.0,
-            };
-            if ($rule['max_allocation'] !== null) {
-                $requested = min($requested, (float) $rule['max_allocation']);
-            }
-            $requested = round(max(0.0, $requested), 2);
-            if ($requested <= 0) {
-                continue;
+            // Lock the receipt row so two concurrent calls cannot allocate it twice.
+            $txStmt = $pdo->prepare(
+                'SELECT id, amount, transaction_date, transaction_type, is_void
+                 FROM financial_transactions WHERE id = ? FOR UPDATE'
+            );
+            $txStmt->execute([$transactionId]);
+            $tx = $txStmt->fetch();
+            if (!$tx || (int) $tx['is_void'] === 1 || !self::isEligible($tx['transaction_type'])) {
+                return $empty;
             }
 
-            $give = round(min($requested, max(0.0, $remaining)), 2);
-            if ($give <= 0.001) {
-                $status = 'skipped';
-                $give = 0.0;
-            } elseif ($give + 0.001 < $requested) {
-                $status = 'partial';
-            } else {
-                $status = 'applied';
+            $existing = $pdo->prepare(
+                "SELECT COUNT(*) FROM allocation_records
+                 WHERE financial_transaction_id = ? AND record_type = 'auto'"
+            );
+            $existing->execute([$transactionId]);
+            if ((int) $existing->fetchColumn() > 0) {
+                return $empty;
             }
 
-            $note = self::ruleDescription($rule) . ' - ' . $status;
-            $insert->execute([
-                $categoryId, $give, 'in', 'auto', $status, $transactionId,
-                $rule['id'], $date, $note, $userId,
-            ]);
+            $amount = round((float) $tx['amount'], 2);
+            $date = (string) $tx['transaction_date'];
+            $base = max(0.0, round($amount - self::reserveFor($amount), 2));
+            $remaining = $base;
+            $allocated = 0.0;
 
-            $allocated += $give;
-            $remaining = round($remaining - $give, 2);
-        }
+            $rules = $pdo->query(
+                'SELECT r.* FROM allocation_rules r
+                 JOIN allocation_categories ac ON ac.id = r.allocation_category_id
+                 WHERE r.is_active = 1 AND ac.is_active = 1
+                 ORDER BY r.priority ASC, r.id ASC'
+            )->fetchAll();
 
-        return [
-            'processed' => true,
-            'base' => $base,
-            'allocated' => round($allocated, 2),
-            'remaining' => max(0.0, $remaining),
-        ];
+            $insert = $pdo->prepare(
+                'INSERT INTO allocation_records
+                    (allocation_category_id, amount, direction, record_type, status, financial_transaction_id,
+                     allocation_rule_id, allocation_date, notes, created_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            );
+
+            foreach ($rules as $rule) {
+                $categoryId = (int) $rule['allocation_category_id'];
+                $method = (string) $rule['method'];
+
+                $requested = match ($method) {
+                    'percentage' => $base * ((float) $rule['value_amount'] / 100),
+                    'fixed'      => (float) $rule['value_amount'],
+                    'target'     => max(0.0, (float) ($rule['target_balance'] ?? 0) - self::fundBalance($categoryId)),
+                    default      => 0.0,
+                };
+                if ($rule['max_allocation'] !== null) {
+                    $requested = min($requested, (float) $rule['max_allocation']);
+                }
+                $requested = round(max(0.0, $requested), 2);
+                if ($requested <= 0) {
+                    continue;
+                }
+
+                $give = round(min($requested, max(0.0, $remaining)), 2);
+                if ($give <= 0.001) {
+                    $status = 'skipped';
+                    $give = 0.0;
+                } elseif ($give + 0.001 < $requested) {
+                    $status = 'partial';
+                } else {
+                    $status = 'applied';
+                }
+
+                $note = self::ruleDescription($rule) . ' - ' . $status;
+                $insert->execute([
+                    $categoryId, $give, 'in', 'auto', $status, $transactionId,
+                    $rule['id'], $date, $note, $userId,
+                ]);
+
+                $allocated += $give;
+                $remaining = round($remaining - $give, 2);
+            }
+
+            return [
+                'processed' => true,
+                'base' => $base,
+                'allocated' => round($allocated, 2),
+                'remaining' => max(0.0, $remaining),
+            ];
+        });
     }
 
     /** Remaining designated balance for one fund. */
@@ -241,85 +244,112 @@ class AllocationService
         ];
     }
 
-    public static function manualAllocate(int $categoryId, float $amount, string $date, ?int $userId, ?string $notes): int
-    {
-        $pdo = Database::connection();
-        $cat = $pdo->prepare('SELECT id FROM allocation_categories WHERE id = ? AND is_active = 1');
-        $cat->execute([$categoryId]);
-        if (!$cat->fetch()) {
-            throw new \InvalidArgumentException('Choose a valid, active fund.');
-        }
-        if ($amount <= 0) {
-            throw new \InvalidArgumentException('Enter an amount greater than zero.');
-        }
-        $available = self::unallocated();
-        if ($amount > $available + 0.001) {
-            throw new \InvalidArgumentException('Only ' . money($available) . ' is unallocated.');
-        }
-        $pdo->prepare(
-            "INSERT INTO allocation_records
-                (allocation_category_id, amount, direction, record_type, status, allocation_date, notes, created_by)
-             VALUES (?, ?, 'in', 'manual', 'applied', ?, ?, ?)"
-        )->execute([$categoryId, round($amount, 2), $date, $notes, $userId]);
-        return (int) $pdo->lastInsertId();
+    public static function manualAllocate(
+        int $categoryId,
+        float $amount,
+        string $date,
+        ?int $userId,
+        ?string $notes,
+        ?string $submissionToken = null
+    ): int {
+        return Database::transaction(function () use ($categoryId, $amount, $date, $userId, $notes, $submissionToken): int {
+            $pdo = Database::connection();
+            $cat = $pdo->prepare('SELECT id FROM allocation_categories WHERE id = ? AND is_active = 1 FOR UPDATE');
+            $cat->execute([$categoryId]);
+            if (!$cat->fetch()) {
+                throw new \InvalidArgumentException('Choose a valid, active fund.');
+            }
+            if ($amount <= 0) {
+                throw new \InvalidArgumentException('Enter an amount greater than zero.');
+            }
+            $available = self::unallocated();
+            if ($amount > $available + 0.001) {
+                throw new \InvalidArgumentException('Only ' . money($available) . ' is unallocated.');
+            }
+            $pdo->prepare(
+                "INSERT INTO allocation_records
+                    (allocation_category_id, amount, direction, record_type, status, allocation_date, notes, created_by, submission_token)
+                 VALUES (?, ?, 'in', 'manual', 'applied', ?, ?, ?, ?)"
+            )->execute([$categoryId, round($amount, 2), $date, $notes, $userId, $submissionToken]);
+            return (int) $pdo->lastInsertId();
+        });
     }
 
-    public static function reassign(int $fromCategoryId, int $toCategoryId, float $amount, string $date, ?int $userId, ?string $notes): void
-    {
+    public static function reassign(
+        int $fromCategoryId,
+        int $toCategoryId,
+        float $amount,
+        string $date,
+        ?int $userId,
+        ?string $notes,
+        ?string $submissionToken = null
+    ): void {
         if ($fromCategoryId === $toCategoryId) {
             throw new \InvalidArgumentException('Choose two different funds.');
         }
         if ($amount <= 0) {
             throw new \InvalidArgumentException('Enter an amount greater than zero.');
         }
-        if ($amount > self::fundBalance($fromCategoryId) + 0.001) {
-            throw new \InvalidArgumentException('The source fund does not have enough remaining balance.');
-        }
-        $check = Database::connection()->prepare('SELECT COUNT(*) FROM allocation_categories WHERE id IN (?, ?)');
-        $check->execute([$fromCategoryId, $toCategoryId]);
-        if ((int) $check->fetchColumn() < 2) {
-            throw new \InvalidArgumentException('Choose two valid funds.');
-        }
 
-        Database::transaction(function () use ($fromCategoryId, $toCategoryId, $amount, $date, $userId, $notes) {
+        Database::transaction(function () use ($fromCategoryId, $toCategoryId, $amount, $date, $userId, $notes, $submissionToken) {
             $pdo = Database::connection();
+            $ids = [$fromCategoryId, $toCategoryId];
+            sort($ids);
+            $check = $pdo->prepare('SELECT id FROM allocation_categories WHERE id IN (?, ?) ORDER BY id FOR UPDATE');
+            $check->execute($ids);
+            if (count($check->fetchAll(\PDO::FETCH_COLUMN)) < 2) {
+                throw new \InvalidArgumentException('Choose two valid funds.');
+            }
+            if ($amount > self::fundBalance($fromCategoryId) + 0.001) {
+                throw new \InvalidArgumentException('The source fund does not have enough remaining balance.');
+            }
+
             $stmt = $pdo->prepare(
                 "INSERT INTO allocation_records
-                    (allocation_category_id, amount, direction, record_type, status, allocation_date, notes, created_by)
-                 VALUES (?, ?, ?, 'reassignment', 'applied', ?, ?, ?)"
+                    (allocation_category_id, amount, direction, record_type, status, allocation_date, notes, created_by, submission_token)
+                 VALUES (?, ?, ?, 'reassignment', 'applied', ?, ?, ?, ?)"
             );
-            $stmt->execute([$fromCategoryId, round($amount, 2), 'out', $date, $notes ?: 'Reassigned out', $userId]);
-            $stmt->execute([$toCategoryId, round($amount, 2), 'in', $date, $notes ?: 'Reassigned in', $userId]);
+            $stmt->execute([$fromCategoryId, round($amount, 2), 'out', $date, $notes ?: 'Reassigned out', $userId, $submissionToken]);
+            $stmt->execute([$toCategoryId, round($amount, 2), 'in', $date, $notes ?: 'Reassigned in', $userId, null]);
         });
     }
 
     /** Spend real money from a fund: records an expense and reduces the fund. */
-    public static function spend(int $categoryId, float $amount, int $accountId, string $date, ?string $description, ?int $userId): int
-    {
+    public static function spend(
+        int $categoryId,
+        float $amount,
+        int $accountId,
+        string $date,
+        ?string $description,
+        ?int $userId,
+        ?string $submissionToken = null
+    ): int {
         if ($amount <= 0) {
             throw new \InvalidArgumentException('Enter an amount greater than zero.');
         }
-        if ($amount > self::fundBalance($categoryId) + 0.001) {
-            throw new \InvalidArgumentException('The fund does not have enough remaining balance.');
-        }
-        $cat = Database::connection()->prepare('SELECT name FROM allocation_categories WHERE id = ?');
-        $cat->execute([$categoryId]);
-        $categoryName = $cat->fetchColumn();
-        if ($categoryName === false) {
-            throw new \InvalidArgumentException('Choose a valid fund.');
-        }
 
-        return Database::transaction(function () use ($categoryId, $categoryName, $amount, $accountId, $date, $description, $userId) {
+        return Database::transaction(function () use ($categoryId, $amount, $accountId, $date, $description, $userId, $submissionToken) {
             $pdo = Database::connection();
+            $cat = $pdo->prepare('SELECT name FROM allocation_categories WHERE id = ? FOR UPDATE');
+            $cat->execute([$categoryId]);
+            $categoryName = $cat->fetchColumn();
+            if ($categoryName === false) {
+                throw new \InvalidArgumentException('Choose a valid fund.');
+            }
+            if ($amount > self::fundBalance($categoryId) + 0.001) {
+                throw new \InvalidArgumentException('The fund does not have enough remaining balance.');
+            }
+
             $txId = FinanceService::record(
                 $accountId, 'expense', $amount, $date, 'allocation_spend', null,
-                'Spent from ' . $categoryName . ' fund' . ($description ? ': ' . $description : ''), $userId
+                'Spent from ' . $categoryName . ' fund' . ($description ? ': ' . $description : ''), $userId,
+                null, $submissionToken
             );
             $pdo->prepare(
                 "INSERT INTO allocation_records
-                    (allocation_category_id, amount, direction, record_type, status, financial_transaction_id, allocation_date, notes, created_by)
-                 VALUES (?, ?, 'out', 'spend', 'applied', ?, ?, ?, ?)"
-            )->execute([$categoryId, round($amount, 2), $txId, $date, $description ?: 'Fund spending', $userId]);
+                    (allocation_category_id, amount, direction, record_type, status, financial_transaction_id, allocation_date, notes, created_by, submission_token)
+                 VALUES (?, ?, 'out', 'spend', 'applied', ?, ?, ?, ?, ?)"
+            )->execute([$categoryId, round($amount, 2), $txId, $date, $description ?: 'Fund spending', $userId, $submissionToken]);
             return $txId;
         });
     }
@@ -331,31 +361,44 @@ class AllocationService
      */
     public static function reverseForTransaction(int $transactionId, ?int $userId): int
     {
-        $pdo = Database::connection();
-        $stmt = $pdo->prepare(
-            "SELECT * FROM allocation_records
-             WHERE financial_transaction_id = ? AND direction = 'in' AND status IN ('applied','partial')
-               AND record_type IN ('auto','manual')"
-        );
-        $stmt->execute([$transactionId]);
-        $records = $stmt->fetchAll();
+        return Database::transaction(function () use ($transactionId, $userId): int {
+            $pdo = Database::connection();
+            $stmt = $pdo->prepare(
+                "SELECT * FROM allocation_records
+                 WHERE financial_transaction_id = ? AND direction = 'in' AND status IN ('applied','partial')
+                   AND record_type IN ('auto','manual')
+                 ORDER BY id FOR UPDATE"
+            );
+            $stmt->execute([$transactionId]);
+            $records = $stmt->fetchAll();
 
-        $insert = $pdo->prepare(
-            "INSERT INTO allocation_records
-                (allocation_category_id, amount, direction, record_type, status, financial_transaction_id,
-                 reverses_id, allocation_date, notes, created_by)
-             VALUES (?, ?, 'out', 'reversal', 'applied', ?, ?, ?, ?, ?)"
-        );
-        $mark = $pdo->prepare("UPDATE allocation_records SET status = 'reversed' WHERE id = ?");
+            $insert = $pdo->prepare(
+                "INSERT INTO allocation_records
+                    (allocation_category_id, amount, direction, record_type, status, financial_transaction_id,
+                     reverses_id, allocation_date, notes, created_by)
+                 VALUES (?, ?, 'out', 'reversal', 'applied', ?, ?, ?, ?, ?)"
+            );
+            $mark = $pdo->prepare("UPDATE allocation_records SET status = 'reversed' WHERE id = ?");
 
-        foreach ($records as $record) {
-            $insert->execute([
-                $record['allocation_category_id'], $record['amount'], $transactionId, $record['id'],
-                $record['allocation_date'], 'Reversal of allocation #' . $record['id'], $userId,
-            ]);
-            $mark->execute([$record['id']]);
-        }
-        return count($records);
+            foreach ($records as $record) {
+                $insert->execute([
+                    $record['allocation_category_id'], $record['amount'], $transactionId, $record['id'],
+                    $record['allocation_date'], 'Reversal of allocation #' . $record['id'], $userId,
+                ]);
+                $mark->execute([$record['id']]);
+            }
+            return count($records);
+        });
+    }
+
+    /** How many rules can currently run (rule and fund both active). */
+    public static function activeRuleCount(): int
+    {
+        return (int) Database::connection()->query(
+            'SELECT COUNT(*) FROM allocation_rules r
+             JOIN allocation_categories ac ON ac.id = r.allocation_category_id
+             WHERE r.is_active = 1 AND ac.is_active = 1'
+        )->fetchColumn();
     }
 
     /** @return array<int, array> rules joined with their fund name, ordered by priority */

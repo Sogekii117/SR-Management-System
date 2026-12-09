@@ -62,7 +62,12 @@ class Validator
     public function date(string $field, string $label): self
     {
         $value = trim((string) ($this->data[$field] ?? ''));
-        if ($value !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) {
+        $valid = true;
+        if ($value !== '') {
+            $valid = preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $value, $parts) === 1
+                && checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1]);
+        }
+        if (!$valid) {
             $this->errors[$field] = "{$label} must be a valid date.";
         }
         return $this;

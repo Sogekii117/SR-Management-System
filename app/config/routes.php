@@ -146,6 +146,7 @@ return [
     'debts/store'         => 'Modules\\Debts\\Controllers\\DebtController@store',
     'debts/view'          => 'Modules\\Debts\\Controllers\\DebtController@show',
     'debts/payment-store' => 'Modules\\Debts\\Controllers\\DebtController@addPayment',
+    'debts/payment-void'  => 'Modules\\Debts\\Controllers\\DebtController@voidPayment',
     'debts/cancel'        => 'Modules\\Debts\\Controllers\\DebtController@cancel',
 
     // Ownership

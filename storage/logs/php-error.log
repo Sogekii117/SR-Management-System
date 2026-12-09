@@ -75,3 +75,25 @@ Stack trace:
 #2 C:\xampp\htdocs\srprints\tests\phase5_purchasing_test.php(52): App\Core\Database::transaction(Object(Closure))
 #3 {main}
 [08-Dec-2026 20:40:50 Asia/Manila] PHP Warning:  http_response_code(): Cannot set response code - headers already sent (output started at C:\xampp\htdocs\srprints\tests\phase5_purchasing_test.php:53) in C:\xampp\htdocs\srprints\bootstrap.php on line 49
+[09-Dec-2026 22:25:28 Asia/Manila] PDOException: SQLSTATE[HY000] [2002] An attempt was made to access a socket in a way forbidden by its access permissions in C:\xampp\htdocs\srprints\app\core\Database.php:23
+Stack trace:
+#0 C:\xampp\htdocs\srprints\app\core\Database.php(23): PDO->__construct('mysql:host=127....', 'root', Object(SensitiveParameterValue), Array)
+#1 C:\xampp\htdocs\srprints\app\core\Auth.php(19): App\Core\Database::connection()
+#2 C:\xampp\htdocs\srprints\app\core\Auth.php(31): App\Core\Auth::user()
+#3 C:\xampp\htdocs\srprints\app\core\Router.php(29): App\Core\Auth::check()
+#4 C:\xampp\htdocs\srprints\index.php(11): App\Core\Router->dispatch()
+#5 {main}
+[10-Dec-2026 00:22:15 Asia/Manila] RuntimeException: FAIL: the transfer moves the amount between the two account balances in C:\xampp\htdocs\srprints\tests\phase6_finance_test.php:32
+Stack trace:
+#0 C:\xampp\htdocs\srprints\tests\phase6_finance_test.php(78): {closure:C:\xampp\htdocs\srprints\tests\phase6_finance_test.php:30}(false, 'the transfer mo...')
+#1 {main}
+[10-Dec-2026 00:22:15 Asia/Manila] PHP Warning:  http_response_code(): Cannot set response code - headers already sent (output started at C:\xampp\htdocs\srprints\tests\phase6_finance_test.php:50) in C:\xampp\htdocs\srprints\bootstrap.php on line 49
+[10-Dec-2026 01:03:46 Asia/Manila] PDOException: SQLSTATE[42000]: Syntax error or access violation: 1305 SAVEPOINT sr_trans_1 does not exist in C:\xampp\htdocs\srprints\app\core\Database.php:64
+Stack trace:
+#0 C:\xampp\htdocs\srprints\app\core\Database.php(64): PDO->exec('ROLLBACK TO SAV...')
+#1 C:\xampp\htdocs\srprints\app\services\OrderService.php(41): App\Core\Database::transaction(Object(Closure))
+#2 C:\xampp\htdocs\srprints\tests\product_pricing_test.php(170): App\Services\OrderService::create(Array, Array, 0.0, NULL, 1, 'cash')
+#3 C:\xampp\htdocs\srprints\app\core\Database.php(49): {closure:C:\xampp\htdocs\srprints\tests\product_pricing_test.php:45}(Object(PDO))
+#4 C:\xampp\htdocs\srprints\tests\product_pricing_test.php(45): App\Core\Database::transaction(Object(Closure))
+#5 {main}
+[10-Dec-2026 01:03:46 Asia/Manila] PHP Warning:  http_response_code(): Cannot set response code - headers already sent (output started at C:\xampp\htdocs\srprints\tests\product_pricing_test.php:46) in C:\xampp\htdocs\srprints\bootstrap.php on line 49
